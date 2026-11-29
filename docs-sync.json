@@ -1,8 +1,8 @@
 {
   "12.x": {
-    "version": "12.25.0",
-    "releaseCommit": "a10a3f04f8016b96ae4585d2c09ca8c7afa1b6df",
-    "docsCommit": "a10a3f04f8016b96ae4585d2c09ca8c7afa1b6df"
+    "version": "12.25.1",
+    "releaseCommit": "96c737a3585c16cd8e83218c919a51b6cdcfb8b8",
+    "docsCommit": "96c737a3585c16cd8e83218c919a51b6cdcfb8b8"
   },
   "11.x": {
     "version": "11.29.0",
