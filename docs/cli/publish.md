@@ -250,11 +250,13 @@ pnpm publish --no-git-checks
 
 If the registry requests OTP and you have not provided it via the environment variable or the `--otp` flag, pnpm will prompt you directly for an OTP code.
 
-If the registry requests web-based authentication, pnpm will print a scannable QR code along with the URL.
+If the registry requests web-based authentication, pnpm will print a scannable QR code along with the URL. Since v12.27.0, pnpm first prints the registry's `npm-notice` messages. Some registries use them to show a verification code that you confirm in the browser.
 
 ### --provenance
 
 When publishing from a supported cloud CI/CD system, the package will be publicly linked to where it was built and published from.
+
+Use `--loglevel=debug` to see why a trusted publishing attempt fell back to your configured credentials.
 
 Under trusted publishing, pnpm attaches provenance to a public package from a public repository on its own.
 Use `--no-provenance` (or `--provenance=false`) to publish without it, for example from a self-hosted runner.
