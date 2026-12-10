@@ -25,7 +25,8 @@ storage, so it survives a reload and ends when the tab closes.
 
 pnpr serves the UI only when the
 [registry surface](configuration.md#registry-resolver-and-artifact-surfaces) is
-enabled. The UI loads its font from Google Fonts.
+enabled. The UI makes no requests to other hosts, except for the images in
+package READMEs.
 
 ## Settings
 
@@ -41,6 +42,10 @@ ui:
   `@pnpm/pnpr-ui`. A relative path is resolved against the directory of the
   config file. pnpr does not start when the directory has no `index.html`.
   Without `dir`, pnpr serves `@pnpm/pnpr-ui` when it is installed next to pnpr.
+  The [`--ui-dir`](cli.md#options) flag and `PNPR_UI_DIR` override `dir`.
 
-The container image does not include the UI. To serve it from a container,
-mount the `dist` directory of `@pnpm/pnpr-ui` and set `dir`.
+The `ghcr.io/pnpm/pnpr` [container image](installation.md#container-image)
+includes the UI of the same release in `/usr/local/share/pnpr/ui` and sets
+`PNPR_UI_DIR` to it. `PNPR_UI_DIR` overrides `dir`, so a container ignores
+`dir` in its config. To serve another build from a container, set
+`PNPR_UI_DIR` to its directory.

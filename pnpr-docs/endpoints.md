@@ -7,7 +7,7 @@ pnpr exposes a set of always-on endpoints (health, user accounts, and tokens)
 plus four surfaces:
 
 - **Registry surface** - npm-compatible package, publish, staged-publish, and
-  team endpoints, plus the [Cargo, Python, and image](ecosystems.md) protocols.
+  team endpoints, plus the [Cargo, Python, Maven, and image](ecosystems.md) protocols.
   Served for the [stored registries](configuration.md#registries-and-defaultregistry);
   `--disable-registry` turns it off for one process. On a resolver-only server
   these routes aren't mounted at all. They answer `404`, not `403`.
@@ -25,7 +25,7 @@ for the config keys and [CLI reference](cli.md) for the command-line overrides.
 The npm tables below show paths relative to the npm base, `/npm/`. Each is
 equally available under an `/npm/~<name>/` prefix. The always-available
 endpoints, the `/-/pnpr/v0/` protocol endpoints, and the image `/v2/` API sit
-on the server root. Cargo, Python, and image endpoints are documented on their
+on the server root. Cargo, Python, Maven, and image endpoints are documented on their
 own pages.
 
 ## npm error responses
@@ -36,6 +36,12 @@ hide internal details. A `401` includes a `WWW-Authenticate: Bearer` challenge.
 When a supplied token is invalid, the explanation is "Invalid authentication
 token" and the challenge includes `error="invalid_token"`. Missing credentials
 produce an "Authentication required" explanation.
+
+A write from a browser session that [can no longer write](oidc.md#session-lifetime)
+gets a `401` with `WWW-Authenticate: otp`. Its body holds the `authUrl` and
+`doneUrl` of a web login, and its `npm-notice` header the code to enter there.
+The request passes when it is repeated with the token from `doneUrl` in an
+`npm-otp` header.
 
 ## Always available
 
@@ -152,6 +158,8 @@ Resolve responses no longer carry a separate capability header.
 `dependenciesMeta`. A repair request regenerates broken
 lockfile metadata while retaining compatible locked versions, including for a
 filtered install.
+
+For release-age and trust exclusions, the server accepts the same [versioned package patterns as pnpm](https://pnpm.io/settings/dependency-resolution#minimumreleaseageexclude).
 
 The server refuses a request that has a field it does not know. The `400`
 response carries the code `ERR_PNPR_UNSUPPORTED_REQUEST_FIELD`, because an
@@ -345,6 +353,10 @@ When OSV checks are enabled, vulnerable versions are removed from packuments
 and dist-tags. Version manifests and tarballs for vulnerable versions are
 denied.
 
+An upstream with [`minimumReleaseAge`](configuration.md#minimum-release-age)
+removes its too-young versions the same way, and moves the dist-tags that
+pointed to them.
+
 The `/{name}@{version}+r{revision}` route answers
 [registry revisions](https://pnpm.io/registry-revisions). Each revision's
 `dist.integrity` is the SHA-512 of the uncompressed tar, on every registry,
@@ -473,8 +485,9 @@ Revision `0` is the original artifact, also of a version without registry
 revisions. Hosted records accepted at publish time are served with
 `Cache-Control: public, max-age=31536000, immutable`. Synthesized records
 can gain archive facts, and their URLs can later name an upstream version or
-tag. A package closed to anonymous
-callers gets `Cache-Control: private, no-store` for its records.
+tag. A package closed to anonymous callers gets
+`Cache-Control: private, no-store` for its records. An accepted record of
+such a package gets `Cache-Control: private, no-store, immutable`.
 An existing dist-tag or upstream version ending in `+r<N>` returns its npm
 version document.
 `/{name}/{version}` keeps serving the selected revision in npm's format.
@@ -517,10 +530,16 @@ record is:
 `record` is the digest of the record's bytes, `index` is its entry's place in
 the log, and `proof` is its inclusion proof against the checkpoint. `statements` holds, with
 [`releaseRecords.statementSigningKey`](configuration.md#releaserecords), the
-registry's acceptance statement: an in-toto Statement in a DSSE envelope, with
-predicate type `https://pnpm.io/pnpr/acceptance/v1`, saying the registry
-accepted the record under its profile. pnpr signs it from the accepted record
-on every read, so a new key signs every statement again. `sigstore` holds the
+registry's statements: an acceptance statement, an in-toto Statement in a
+DSSE envelope with predicate type `https://pnpm.io/pnpr/acceptance/v1`,
+saying the registry accepted the record under its profile, and a publication
+statement with predicate type `https://pnpm.io/pnpr/publication/v1`, saying
+how the version was published: the introducing publication, the principal
+kind, the workload for an OIDC publish, and the approver of a staged version.
+pnpr signs them from the accepted record and the introducing publication on
+every read, so a new key signs every statement again. A publication recorded
+before this evidence existed gets no publication statement, and neither does a
+caller who may not read every package of that publication. `sigstore` holds the
 provenance bundle published with the version, if any. A record whose entry is not in the log yet makes the read wait
 for a few seconds; after that it answers `503` with `Retry-After`. The evidence
 changes with every newer checkpoint, so it is served with
@@ -781,8 +800,8 @@ resolver-only server that exposes no registry surface.
 | `GET` | `/-/user/{name}` | Requires authentication. Also accepts legacy `/-/user/org.couchdb.user:{name}`. Returns the public user document when the account exists. |
 | `GET` | `/-/whoami` | Returns `{"username": ...}` for the authenticated caller. |
 | `GET` | `/-/npm/v1/user` | npm profile endpoint. Returns the authenticated username and placeholder profile fields. |
-| `POST` | `/-/npm/v1/user` | Change the authenticated user's password. Accepts `{"password":{"old":"current-password","new":"new-password"}}`. Revokes the account's existing bearer tokens. Also revokes browser sessions on the serving replica. |
-| `POST` | `/-/npm/v1/tokens` | Creates a bearer token for the authenticated caller. Personal tokens use the `pnpr_` prefix with a base62 payload and CRC-32 checksum. An account with a password must send it as `password`. For an account without one, the caller must authenticate with a browser session or a token, and the new token expires no later than the calling session or token and stays within its CIDR whitelist. Accepts `kind` (`"classic"` or `"granular"`), `readonly` (`true` or `false`) or `packages_and_scopes_permission` (`"read-only"` or `"read-write"`), `cidr_whitelist`, `name`, `expires` (positive integer days or an RFC 3339 timestamp), and `expires_in` (positive integer seconds). Without `expires` or `expires_in`, the token expires after [`auth.tokens.defaultLifetime`](configuration.md#auth). The token expires no later than `auth.tokens.maxLifetime` allows. Unsupported package, scope, organization, and stage-only restrictions return `400`. Expired tokens are rejected at lookup and swept from storage on startup and hourly. |
+| `POST` | `/-/npm/v1/user` | Change the authenticated user's password. Accepts `{"password":{"old":"current-password","new":"new-password"}}`. Revokes the account's existing bearer tokens. Also revokes the account's browser sessions. |
+| `POST` | `/-/npm/v1/tokens` | Creates a bearer token for the authenticated caller. Personal tokens use the `pnpr_` prefix with a base62 payload and CRC-32 checksum. An account with a password must send it as `password`. For an account without one, the caller must authenticate with a browser session or a token, and the new token expires no later than the calling session or token and stays within its CIDR whitelist. A token that is not read-only expires no later than the calling session [can write](oidc.md#session-lifetime). Accepts `kind` (`"classic"` or `"granular"`), `readonly` (`true` or `false`) or `packages_and_scopes_permission` (`"read-only"` or `"read-write"`), `cidr_whitelist`, `name`, `expires` (positive integer days or an RFC 3339 timestamp), and `expires_in` (positive integer seconds). Without `expires` or `expires_in`, the token expires after [`auth.tokens.defaultLifetime`](configuration.md#auth). The token expires no later than `auth.tokens.maxLifetime` allows. Unsupported package, scope, organization, and stage-only restrictions return `400`. Expired tokens are rejected at lookup and swept from storage on startup and hourly. |
 | `GET` | `/-/npm/v1/tokens` | Lists bearer tokens for the authenticated caller in npm-compatible shape. The server records a token's last use at most once a minute. |
 | `DELETE` | `/-/npm/v1/tokens/token/{key}` | Revokes one of the caller's tokens by listing-side token key. |
 | `DELETE` | `/-/user/token/{token}` | npm logout endpoint. Revokes the raw bearer token in the path when it belongs to the authenticated caller. |
@@ -797,7 +816,7 @@ get `401` when anonymous and `403` when signed in.
 | --- | --- | --- |
 | `GET` | `/-/pnpr/v0/admin/users` | Every active account, as `{"users": [{"id": ..., "name": ...}]}`, sorted by name. |
 | `POST` | `/-/pnpr/v0/admin/users` | Create an account with `{"name": "...", "password": "..."}`. Returns `201` with `{"id": ..., "name": ...}`, or `409` when the login name is taken. Ignores `maxUsers`. |
-| `PUT` | `/-/pnpr/v0/admin/users/{id}` | Replace an account's password with `{"password": "..."}`. Revokes the account's bearer tokens and revokes browser sessions on the serving replica. Returns `200` with `{"id": ..., "name": ...}`, or `404` when the account does not exist. |
+| `PUT` | `/-/pnpr/v0/admin/users/{id}` | Replace an account's password with `{"password": "..."}`. Revokes the account's bearer tokens and browser sessions. Returns `200` with `{"id": ..., "name": ...}`, or `404` when the account does not exist. |
 | `PATCH` | `/-/pnpr/v0/admin/users/{id}` | Rename an account with `{"name": "..."}`. Its ID, tokens, and grants stay with it. |
 | `DELETE` | `/-/pnpr/v0/admin/users/{id}` | Delete the account and revoke its credentials. The login name becomes available; a replacement account receives a fresh ID. Returns `204`. |
 | `GET` | `/-/pnpr/v0/admin/users/{id}/tokens` | The account's tokens, in the shape of `GET /-/npm/v1/tokens`. |

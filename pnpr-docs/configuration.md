@@ -72,6 +72,15 @@ publicUrl: https://registry.example.com
 loopback address and `publicUrl` is unset. The `--listen` and `--public-url`
 flags override both.
 
+### Discover the assigned port
+
+Use port `0` to let the OS choose an available port. The default `publicUrl`
+uses the assigned port. With `log.format: json` and info logging enabled,
+read stdout one JSON object per line. When `fields.event` is `"listening"`,
+`fields.listen` holds the bound socket address, for example `127.0.0.1:49152`.
+A wrapper can use this address as soon as it reads the record. To select only
+startup records, set `RUST_LOG=pnpr::startup=info`.
+
 ## `storage` and `cache`
 
 pnpr keeps two kinds of data:
@@ -168,11 +177,11 @@ used as one. The `~` must arrive unencoded: `%7E` does not select the named
 registry.
 
 A registry also declares which package ecosystem it
-serves, through `ecosystem:` (`npm`, `cargo`, `pypi`, or `oci`; npm by default).
+serves, through `ecosystem:` (`npm`, `cargo`, `maven`, `pypi`, or `oci`; npm by default).
 Each ecosystem is addressed through its own path prefix (`/npm/`, `/cargo/`,
-`/pypi/`, or `/oci/`). Declare registries directly under `registries:` with
+`/maven/`, `/pypi/`, or `/oci/`). Declare registries directly under `registries:` with
 unique names. See
-[Cargo and Python registries](ecosystems.md) and
+[Ecosystem registries](ecosystems.md) and
 [Container images](container-images.md).
 
 ### The `packages` map
@@ -257,6 +266,8 @@ registries:
 | `failTimeout` | Cooldown before an open circuit is probed again. Defaults to `5m`. |
 | `tarballs` | The format this registry serves tarballs in: `tgz` (default) or `tar`. See [Tar registries](#tar-registries). |
 | `search` | Opts this upstream into browser-facing search and organization discovery. Defaults to `false`. See [Browsing and discovery](discovery.md). |
+| `minimumReleaseAge` | Hides npm versions published more recently than this interval, such as `3d` or `12h`. A unit is required. `0s` turns it off. See [Minimum release age](#minimum-release-age). |
+| `minimumReleaseAgeExclude` | Packages, or exact versions of them, that `minimumReleaseAge` does not hold back. Uses the syntax of pnpm's [`minimumReleaseAgeExclude`](https://pnpm.io/settings/dependency-resolution#minimumreleaseageexclude). |
 | `cache` | Whether tarballs fetched from this registry are cached locally. Defaults to `true`; `false` streams verified tarballs through a temporary file. With caching on, pnpr computes missing SHA-512 `dist.integrity` values in the background for up to 64 versions per fetched packument. It reuses cached tarballs and retains matching integrities across refreshes. Initial metadata responses may omit these integrities until the work completes. Downloads that need a computed integrity wait for scheduled backfill, up to the upstream `timeout`. Failed pins are retried on the next metadata refresh. Backfill work waits for capacity and retries when metadata changes during a download. At most 256 package jobs can be queued or active. When that limit is reached, metadata still responds, but downloads that need a computed integrity return HTTP 429 until capacity is available. Computing integrities does not extend metadata freshness. |
 
 Tarball requests refresh stale package metadata before serving cached bytes.
@@ -292,6 +303,68 @@ is keyed by an HMAC of the registry and its credential, so rotating the
 upstream token automatically moves to a fresh namespace, and a private
 registry's content can never be served on a public path or through another
 registry.
+
+### Minimum release age
+
+`minimumReleaseAge` on an npm upstream registry holds back versions until they
+are old enough. It applies to every client that installs through pnpr, whatever
+its own settings:
+
+```yaml title="registries.yaml"
+registries:
+  npmjs:
+    type: upstream
+    url: https://registry.npmjs.org/
+    public: true
+    minimumReleaseAge: 3d
+    minimumReleaseAgeExclude:
+      - '@mycompany/*'
+      - webpack@5.98.0
+```
+
+A version is too young when its entry in the package's `time` field is less
+than `minimumReleaseAge` old, or when it has no entry. A too-young version:
+
+- is missing from the package metadata, abbreviated or full, and from its `time` field;
+- answers `404` at its version manifest URL;
+- answers `403` at its tarball URLs, so a lockfile that pins it fails to install.
+
+A dist-tag that points to a too-young version is moved to an older version:
+
+1. pnpr records the dist-tags of a package when it fetches it from the
+   upstream. If those records show what the tag pointed to at the cutoff,
+   the tag points there.
+2. Otherwise the tag moves by the rule pnpm applies for its own
+   [`minimumReleaseAge`](https://pnpm.io/settings/dependency-resolution#minimumreleaseage),
+   to a remaining version below its target. Candidates rank by these keys, in
+   order:
+   1. A version that is not deprecated ranks above a deprecated one.
+   2. For a tag pointing to a stable version: stable versions of its major,
+      then prereleases of its major, then, for `latest` only, stable versions
+      of a lower major. For a tag pointing to a prerelease: prereleases of its
+      major, then, for `latest` only, prereleases of a lower major.
+   3. A higher version ranks above a lower one.
+
+   With [OSV checks](#osv) on, a version an advisory covers is never a
+   candidate. When `1.3.0` is hidden, `latest` moves to `1.1.0` rather than
+   `1.2.0-beta.1`, because a stable version of the major ranks first.
+
+If no version qualifies, the tag is left out of `dist-tags`. A package whose
+only version is too young has no `latest` tag.
+
+Recording dist-tags is best effort. pnpr records them only while
+`minimumReleaseAge` is set, keeps them with the cached package, and skips a
+recording when it is busy. An upstream with `cache: false` neither records
+nor uses records, including ones kept from before caching was turned off.
+Cache eviction removes them. Without a record that covers the cutoff, the rule
+above applies.
+
+Responses already stored in a shared HTTP cache, such as a CDN, are served from
+there until their `max-age` ends. A new or stricter `minimumReleaseAge` reaches
+those clients once their cached copies expire.
+
+With [OSV checks](#osv) on, the exact version an advisory names as its fix is
+served at any age. A later version in the advisory's fixed range is not.
 
 ### Routers
 
@@ -651,17 +724,18 @@ namespace again lifts the refusal.
 
 ## Replica reloads {#replica-reloads}
 
-The [stored registries](#registries-in-the-database) and the
-[SCIM directory](scim.md) reload when a request arrives after the replica's
-state is 10 seconds old. That request starts a background reload and can still
+The [stored registries](#registries-in-the-database), the
+[SCIM directory](scim.md), and the
+[browser sessions](oidc.md#browser-sign-in) reload when a request arrives after
+the replica's state is 10 seconds old. That request starts a background reload and can still
 use the existing state, so a change can take effect later than 10 seconds after
 it is made. The first request after startup waits for the initial reload.
 A request that arrives after the registries have gone 60 seconds without a
 reload also waits for one, at most five seconds. A change applies at once on the
 replica that made it.
 
-Each record read has a five-second deadline. The registries and the SCIM
-directory reload independently:
+Each record read has a five-second deadline. The registries, the SCIM
+directory, and the browser sessions reload independently:
 
 - If the stored registries cannot be read or loaded, the replica keeps
   serving the registries it loaded last. When it has not loaded them for
@@ -673,6 +747,8 @@ directory reload independently:
   answering, so an admin can restore a revision that loads. A replica whose
   stored registries cannot be loaded at startup still starts.
 - If the SCIM directory cannot be read, the replica refuses user credentials.
+- If the browser sessions cannot be read, the replica keeps the sessions it
+  loaded last.
 
 A successful read restores the stored state. After any failed read, pnpr
 retries on a request arriving at least one second after the reload finishes.
@@ -922,7 +998,7 @@ Two settings limit how long a token from a password login or
 Both apply when pnpr issues a token. A token keeps the expiry it was issued
 with, so changing either setting does not affect existing tokens. Each must be
 at least `1m`. Units are `s`, `m`, `h`, `d`, and `w`. A
-[browser sign-in](oidc.md) keeps its session's expiry of at most an hour.
+[browser sign-in](oidc.md) has its own [session lifetime](oidc.md#session-lifetime).
 
 ```yaml title="pnpr.yaml"
 auth:
@@ -1143,7 +1219,9 @@ log:
   level: error     # trace, debug, http, info, warn, or error
 ```
 
-pnpr logs to stdout. `format` defaults to `pretty` and `level` to `info`.
+The server logs to stdout. Commands such as `pnpr grants export` log to
+stderr, so their stdout holds only their output. `format` defaults to
+`pretty` and `level` to `info`.
 `RUST_LOG` always overrides the configured level. See the
 [CLI reference](cli.md#logging).
 
@@ -1175,6 +1253,7 @@ Events about another account name it with `user` and `user_id`. The operation-sp
 
 - **Sign-in and tokens**:
   - `auth.sign_in`: signing in with a password through `npm login`, or through an OIDC provider (`method` is `password` or `oidc`, `provider` for OIDC).
+  - `auth.session_renew`: a new sign-in letting a browser session [write again](oidc.md#session-lifetime). The `auth.sign_in` of that sign-in precedes it.
   - `auth.login_failed`: a refused password sign-in, or a wrong password when a signed-in account confirms it (`user`, `method`).
   - `auth.workload_use`: a request authenticated with OIDC workload credentials (`subject`, `registry`). The actor is the account the workload is bound to.
   - `token.create`: creating a token (`token_key`, `readonly`).
@@ -1258,6 +1337,10 @@ The metrics are:
 - `pnpr_cache_hits_total` (counter): packument cache hits on upstream proxies.
 - `pnpr_cache_misses_total` (counter): packument cache misses requiring upstream fetches.
 - `pnpr_login_rate_limits_total` (counter): login attempts throttled by rate limiting.
+- `pnpr_resolution_cache_hits_total` (counter): resolve requests answered from the resolution cache, labelled by `footprint`. A `public` entry used only public routes and is shared by every caller. A `private` entry is served only to callers with access to the private packages it used.
+- `pnpr_resolution_cache_misses_total` (counter): resolve requests that found no cached resolution the caller may use.
+- `pnpr_resolution_cache_stores_total` (counter): resolutions stored in the resolution cache, labelled by `footprint`.
+- `pnpr_tarball_routes_total` (counter): tarball routing decisions pnpr made while resolving, labelled by `route`. A resolve answered from the resolution cache reuses earlier decisions and adds none. `upstream` is a public package's own registry URL, `gateway` is pnpr's install endpoint for a private upstream package, and `hosted` is pnpr's URL for a private package it hosts.
 - `pnpr_build_info` (gauge): server build version info.
 
 ## Environment variable substitution
