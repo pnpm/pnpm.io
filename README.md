@@ -3,10 +3,10 @@
 [![](https://developer.stackblitz.com/img/open_in_codeflow.svg)](https://stackblitz.com/~/github.com/pnpm/pnpm.io)
 
 The blog (`blog/`), website application, translations, and deployment live here.
-The v12 documentation is edited in [pnpm/docs](https://github.com/pnpm/pnpm/tree/main/pnpm/docs),
-the v11 documentation in [pnpm11/docs](https://github.com/pnpm/pnpm/tree/main/pnpm11/docs),
-and registry documentation in [pnpr/docs](https://github.com/pnpm/pnpm/tree/main/pnpr/docs).
-The `docs/`, `versioned_docs/version-11.x/`, and `pnpr-docs/` trees, their
+The v11, v12, and v13 documentation is edited in pnpm/pnpm, on the branch of
+each release line, and registry documentation in [pnpr/docs](https://github.com/pnpm/pnpm/tree/main/pnpr/docs).
+`scripts/docs-sources.mjs` maps each line to its source directory.
+The `docs/`, `versioned_docs/version-11.x/`, `versioned_docs/version-13.x/`, and `pnpr-docs/` trees, their
 sidebars, and their `static/docs-assets/` files here are generated publication copies. Do not edit
 those copies directly. V10, archived versions, and the blog are still
 edited here. "Edit this page" points to the repository that owns each page.
@@ -43,7 +43,7 @@ the last release and source commits imported for each product. Keep it with the
 generated content when reviewing or reverting a sync.
 
 For local previews, run `node scripts/sync-docs.mjs /path/to/pnpm --preview`,
-then `pnpm build`. Preview imports replace only the v11, v12, and pnpr documentation copies without
+then `pnpm build`. Preview imports replace only the v11, v12, v13, and pnpr documentation copies without
 changing release state. List lines after `--preview`, such as `--preview 12.x pnpr`,
 to import only those. The other lines keep the copies committed here, so a
 checkout of one pnpm branch can preview the lines it holds. The source repository also provides an explicit manual
@@ -54,8 +54,8 @@ See the [source repository's documentation guide](https://github.com/pnpm/pnpm/b
 for release retries, corrections that do not require a package release, and
 manual publication. Keep existing Crowdin paths when changing the site layout.
 The builder patch supports a separate edit URL per documentation version.
-`scripts/docs-sources.mjs` maps v11, v12, and pnpr documentation to their source
-directories beside the corresponding implementations.
+`scripts/docs-sources.mjs` maps each documentation line to its source directory
+beside the corresponding implementation.
 
 ## Adding a major documentation version
 
