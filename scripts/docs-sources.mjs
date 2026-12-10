@@ -6,6 +6,7 @@ export const currentDocsVersion = '12.x'
 export const docsSourcePaths = {
   '11.x': 'pnpm11/docs',
   '12.x': 'pnpm/docs',
+  '13.x': 'pnpm/docs',
   pnpr: 'pnpr/docs',
 }
 
@@ -25,4 +26,5 @@ export function readDocsVersions (site) {
 export const releaseChangelogPackages = {
   '11.x': ['pnpm'],
   '12.x': ['pnpm', 'pacquet'],
+  '13.x': ['pnpm'],
 }
