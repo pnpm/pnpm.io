@@ -247,6 +247,31 @@ With these changes, we say that `button` is an "injected dependency" of `card` a
 
 Because injected dependencies produce copies of their workspace source directory, these copies must be updated somehow whenever the code is modified; otherwise, the new state will not be reflected for consumers. When building multiple projects with a command such as `pnpm --recursive run build`, this update must occur after each injected package is rebuilt but before its consumers are rebuilt. For simple use cases, it can be accomplished by invoking `pnpm install` again, perhaps using a `package.json` lifecycle script such as `"prepare": "pnpm run build"` to rebuild that one project. The [`syncInjectedDepsAfterScripts`](./workspaces.md#syncinjecteddepsafterscripts) setting refreshes the injected copies after the listed scripts run, and while they run. Third party tools such as [pnpm-sync](https://www.npmjs.com/package/pnpm-sync-lib) and [pnpm-sync-dependencies-meta-injected](https://www.npmjs.com/package/pnpm-sync-dependencies-meta-injected) also update injected dependencies, with watch mode support.
 
+### dependenciesMeta.*.optional
+
+Added in: v12.29.0
+
+If this is set to `true`, pnpm skips the dependency when it cannot be installed on the current platform, as it would skip an entry of `optionalDependencies`. The dependency stays in the group that declares it, so a dependency in `devDependencies` is still left out by `pnpm install --prod` and is not installed for the consumers of a published package.
+
+Use it for [tools](./package-sources.md#tools-from-their-publishers), which can only be development dependencies:
+
+```json title="package.json"
+{
+  "devDependencies": {
+    "cargo-udeps": "gh-release:est31/cargo-udeps@0.1.61"
+  },
+  "dependenciesMeta": {
+    "cargo-udeps": {
+      "optional": true
+    }
+  }
+}
+```
+
+On a platform that the tool has no download for, `pnpm install` leaves `cargo-udeps` out and succeeds.
+
+The setting applies to the direct dependencies of the project that declares it.
+
 ## peerDependencies
 
 Peer dependency values are normally semver ranges (`^1.0.0`), or a [`workspace:`](./workspaces.md#workspace-protocol-workspace) or [`catalog:`](./catalogs.md) specifier.
@@ -472,6 +497,21 @@ It is expected to have a modified version of the current package in the specifie
   }
 }
 ```
+
+The directory can be outside the package if it is inside the workspace. For example, a package in `packages/foo` can publish from a shared output directory at the workspace root:
+
+```json title="packages/foo/package.json"
+{
+  "name": "foo",
+  "version": "1.0.0",
+  "publishConfig": {
+    "directory": "../../dist/packages/foo",
+    "linkDirectory": false
+  }
+}
+```
+
+An absolute path, or a path that leads outside the workspace, fails with `ERR_PNPM_INVALID_PUBLISH_DIRECTORY`. Outside a workspace, the directory must be inside the package.
 
 ### publishConfig.linkDirectory
 
