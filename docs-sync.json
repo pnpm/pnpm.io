@@ -10,8 +10,8 @@
     "docsCommit": "2939f3827a5cfc0de8d1c4b678c7fae58a04cb9e"
   },
   "pnpr": {
-    "version": "0.1.0-alpha.23",
-    "releaseCommit": "cff245c75d3edaa1f49a7bf036d6289e9848f7c9",
-    "docsCommit": "cff245c75d3edaa1f49a7bf036d6289e9848f7c9"
+    "version": "0.1.0-alpha.24",
+    "releaseCommit": "5f021670a3f235572f863ec4b6876b8f565fe057",
+    "docsCommit": "5f021670a3f235572f863ec4b6876b8f565fe057"
   }
 }
