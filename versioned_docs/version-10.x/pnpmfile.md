@@ -17,7 +17,10 @@ lockfile. For instance, in a [workspace](workspaces.md) with a shared lockfile,
 | Hook Function                                         | Process                                                    | Uses                                               |
 |-------------------------------------------------------|------------------------------------------------------------|----------------------------------------------------|
 | `hooks.readPackage(pkg, context): pkg`                | Called after pnpm parses the dependency's package manifest | Allows you to mutate a dependency's `package.json` |
+| `hooks.updateConfig(config): config`                   | Called after pnpm reads its configuration                  | Allows you to change pnpm's settings.              |
+| `hooks.preResolution(options): Promise<void>`          | Called after reading lockfiles and before resolution       | Allows you to modify the lockfiles before resolution. |
 | `hooks.afterAllResolved(lockfile, context): lockfile` | Called after the dependencies have been resolved.          | Allows you to mutate the lockfile.                 |
+| `hooks.importPackage(destinationDir, options)`         | Called when writing a package to `node_modules`             | Allows you to customize how packages are imported. |
 | `hooks.beforePacking(pkg): pkg`                       | Called before creating a tarball during pack/publish       | Allows you to customize the published `package.json` |
 
 ### `hooks.readPackage(pkg, context): pkg | Promise<pkg>`
