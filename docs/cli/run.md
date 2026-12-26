@@ -22,9 +22,11 @@ Let's say you have a `watch` script configured in your `package.json`, like so:
 ```
 
 Run it with `pnpm run watch`. `pnpm watch` is a shorthand for `pnpm run watch`.
-The shorthand works only for scripts whose name is not a pnpm command. A
-built-in command runs instead of a same-named script, except for the commands
-listed in [`pnpm pm`](./pm.md), which run the script.
+If the name also matches a built-in pnpm command, the built-in command runs
+instead of the same-named script — with a few exceptions listed in
+[`pnpm pm`](./pm.md) (such as `clean` and `rebuild`), where the script runs.
+To force the built-in command for those exceptions, use `pnpm pm <command>`;
+to force the script, use `pnpm run <command>`.
 
 ## Running multiple scripts
 
