@@ -1,5 +1,5 @@
 {
-  "packageManager": "pnpm@12.18.0",
+  "packageManager": "pnpm@12.31.0",
   "scripts": {
     "dev": "vite",
     "build": "vite build && node scripts/postbuild.mjs",
@@ -24,17 +24,14 @@
     "@pnpm/website.pages.homepage": "1.12.0",
     "@pnpm/website.pnpm-website": "1.16.0",
     "@pnpm/website.sections.features": "1.4.0",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "react-router-dom": "5.3.4"
-  },
-  "engines": {
-    "node": "22"
   },
   "devEngines": {
     "runtime": {
       "name": "node",
-      "version": "22",
+      "version": "26.15.1",
       "onFail": "download"
     }
   },
@@ -42,11 +39,11 @@
     "@crowdin/cli": "4.14.2",
     "@pnpm/website.sections.install-guide": "0.7.0",
     "@types/node": "^20.12.2",
-    "@vitejs/plugin-react": "6.1.1",
+    "@vitejs/plugin-react": "6.4.0",
     "path-to-regexp": "6.3.0",
     "sass": "^1.95.1",
-    "semver": "7.7.4",
-    "shx": "^0.3.4",
-    "vite": "8.3.1"
+    "semver": "7.8.6",
+    "shx": "^0.4.0",
+    "vite": "8.4.6"
   }
 }
