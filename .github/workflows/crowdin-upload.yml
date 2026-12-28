@@ -43,7 +43,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/setup@v2
-      - run: pnpm install
+        with:
+          install: false
+      - name: Install dependencies for preparing and uploading sources
+        run: >-
+          pnpm install --filter '.>@crowdin/cli'
+          --filter '.>@pnpm/website.sections.install-guide'
+          --filter '.>@pnpm/website.docs.docs-builder'
+          --filter '.>@pnpm/website.pnpm-website'
       - run: pnpm crowdin-upload
         env:
           CROWDIN_PROJECT_ID: ${{ vars.CROWDIN_PROJECT_ID || '302994' }}
