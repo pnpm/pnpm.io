@@ -8,10 +8,10 @@
       "width": 80
     },
     {
-      "name": "OpenAI",
-      "logo": "openai.svg",
-      "url": "https://openai.com/",
-      "width": 160
+      "name": "Prisma",
+      "logo": "prisma_min.svg",
+      "url": "https://www.prisma.io/",
+      "width": 120
     },
     {
       "name": "Notion",
@@ -157,6 +157,12 @@
       "emoji": "⏱️",
       "url": "https://time.now/",
       "width": 40
+    },
+    {
+      "name": "Coreload",
+      "logo": "coreload_min.svg",
+      "url": "https://coreload.com/",
+      "width": 120
     }
   ]
 }
