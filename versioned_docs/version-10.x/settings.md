@@ -1247,6 +1247,19 @@ This setting works only in a `pnpm-workspace.yaml` file that is in the root of y
 * Type: **exact semver version (not a range)**
 
 The Node.js version to use when checking a package's `engines` setting.
+It does not select the Node.js executable used to run scripts.
+
+During dependency installation, the workspace-level
+[`useNodeVersion`](#usenodeversion) takes precedence over `nodeVersion` for
+engine checks. In a WebContainer, pnpm skips automatic Node.js installation.
+In that case, the engine check uses `nodeVersion` if set, or the Node.js
+version running pnpm otherwise.
+
+To use different versions for scripts and dependency engine checks, leave
+workspace-level `useNodeVersion` unset. Set the per-project
+[`executionEnv.nodeVersion`](#executionenvnodeversion) for the script runtime,
+and set `nodeVersion` with [`engineStrict`](#enginestrict) in the workspace root
+for dependency installation.
 
 If you want to prevent contributors of your project from adding new incompatible dependencies, use `nodeVersion` and `engineStrict` in a `pnpm-workspace.yaml` file at the root of the project:
 
@@ -1283,8 +1296,13 @@ running `pnpm run` commands or the `pnpm node` command.
 For example:
 
 ```json
-executionEnv:
-  nodeVersion: 16.16.0
+{
+  "pnpm": {
+    "executionEnv": {
+      "nodeVersion": "16.16.0"
+    }
+  }
+}
 ```
 
 
