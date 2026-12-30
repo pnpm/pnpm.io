@@ -27,6 +27,22 @@ To setup autocompletion for Fish, run:
 pnpm completion fish > ~/.config/fish/completions/pnpm.fish
 ```
 
+To set up autocompletion for Zsh, generate the completion script:
+
+```sh
+pnpm completion zsh > ~/completion-for-pnpm.zsh
+```
+
+Add the following to `~/.zshrc`, after `compinit`:
+
+```zsh
+source ~/completion-for-pnpm.zsh
+```
+
+If your Zsh configuration does not already initialize completion, add
+`autoload -Uz compinit` and `compinit` before the `source` line. Then open a new
+Zsh session.
+
 ## g-plane/pnpm-shell-completion
 
 [pnpm-shell-completion] is a shell plugin maintained by Pig Fang on Github.
