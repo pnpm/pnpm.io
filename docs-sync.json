@@ -5,9 +5,9 @@
     "docsCommit": "ba4752a02a0f2d7a7f28dc3faa09b410ba2706ad"
   },
   "11.x": {
-    "version": "11.29.0",
-    "releaseCommit": "2939f3827a5cfc0de8d1c4b678c7fae58a04cb9e",
-    "docsCommit": "2939f3827a5cfc0de8d1c4b678c7fae58a04cb9e"
+    "version": "11.29.2",
+    "releaseCommit": "976cba63587352dbef0c3061f5de18ef18c9ae6c",
+    "docsCommit": "976cba63587352dbef0c3061f5de18ef18c9ae6c"
   },
   "pnpr": {
     "version": "0.1.0-alpha.25",
