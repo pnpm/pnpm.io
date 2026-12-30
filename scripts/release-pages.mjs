@@ -16,9 +16,10 @@ const HEADING = /^#{1,6}\s/
 export function writeReleasePage ({ source, site, line, version, releaseCommit }) {
   const packageNames = releaseChangelogPackages[line]
   if (!packageNames) return false
-  if (!semver.valid(version) || semver.prerelease(version) || line !== `${semver.major(version)}.x`) {
+  if (!semver.valid(version) || line !== `${semver.major(version)}.x`) {
     throw new Error(`Release ${version} has no ${line} release page`)
   }
+  if (semver.prerelease(version)) return false
   if (!/^[a-f0-9]{40}$/.test(releaseCommit ?? '')) throw new Error('Expected an immutable release commit SHA')
   const page = path.join(site, 'blog/releases', `${version}.md`)
   if (existsSync(page)) return false

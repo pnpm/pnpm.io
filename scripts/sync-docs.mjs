@@ -21,8 +21,9 @@ export function syncDocs ({ source, site = websiteRoot, line, version, releaseCo
 
   if (!preview) {
     if (!semver.valid(version)) throw new Error(`Invalid release version: ${version}`)
-    if (line !== 'pnpr' && (line !== `${semver.major(version)}.x` || semver.prerelease(version))) {
-      throw new Error(`Release ${version} cannot update stable ${line} documentation`)
+    const unsupportedPrerelease = semver.prerelease(version) && !version.startsWith('13.0.0-')
+    if (line !== 'pnpr' && (line !== `${semver.major(version)}.x` || unsupportedPrerelease)) {
+      throw new Error(`Release ${version} cannot update ${line} documentation`)
     }
     for (const commit of [releaseCommit, docsCommit]) {
       if (!/^[a-f0-9]{40}$/.test(commit ?? '')) throw new Error('Expected immutable release and documentation commit SHAs')

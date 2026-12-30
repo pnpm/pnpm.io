@@ -127,10 +127,17 @@ test('skips a release without a composed changelog and pnpr releases', t => {
   assert.equal(existsSync(path.join(f.site, 'blog')), false)
 })
 
-test('rejects a version outside the line, a prerelease and a mutable commit', t => {
+test('skips prerelease pages even with a composed changelog', t => {
+  const version = '13.0.0-alpha.1'
+  const f = fixture(t, { [`pnpm@${version}.md`]: CHANGELOG.replaceAll('12.9.0', version) })
+  assert.equal(writeReleasePage({ ...f, line: '13.x', version }), false)
+  assert.equal(existsSync(path.join(f.site, 'blog')), false)
+})
+
+test('rejects a version outside the line and a mutable commit', t => {
   const f = fixture(t, { 'pacquet@12.9.0.md': CHANGELOG })
   assert.throws(() => writeReleasePage({ ...f, line: '11.x', version: '12.9.0' }), /has no 11.x release page/)
-  assert.throws(() => writeReleasePage({ ...f, line: '12.x', version: '12.9.0-rc.0' }), /has no 12.x release page/)
+  assert.throws(() => writeReleasePage({ ...f, line: '12.x', version: '13.0.0-rc.0' }), /has no 12.x release page/)
   assert.throws(() => writeReleasePage({ ...f, line: '12.x', version: '../12.9.0' }), /has no 12.x release page/)
   assert.throws(() => writeReleasePage({ ...f, line: '12.x', version: '12.9.0', releaseCommit: 'HEAD' }), /immutable release commit/)
 })

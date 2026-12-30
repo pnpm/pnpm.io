@@ -85,9 +85,14 @@ test('preview imports product docs without changing older versions, blog or rele
   assert.equal(existsSync(path.join(f.site, 'docs/static')), false)
 })
 
-test('rejects mismatched versions, prereleases, unknown lines and symlinks before copying', t => {
+test('rejects mismatched versions, prereleases of stable lines, unknown lines and symlinks before copying', t => {
   const f = fixture(t)
-  for (const change of [{ line: '../blog' }, { line: '10.x' }, { line: '9.x' }, { version: '11.0.0' }, { version: '12.9.0-beta.1' }, { line: '14.x', version: '14.0.0' }, { line: '13.x', version: '13.0.0-rc.0' }, { docsCommit: 'main' }]) {
+  for (const change of [
+    { line: '../blog' }, { line: '10.x' }, { line: '9.x' }, { line: '14.x', version: '14.0.0' },
+    { version: '11.0.0' }, { version: '13.0.0-alpha.1' }, { docsCommit: 'main' },
+    { line: '11.x', version: '11.30.0-alpha.1' }, { version: '12.9.0-beta.1' },
+    { line: '13.x', version: '13.1.0-rc.0' },
+  ]) {
     assert.throws(() => syncDocs({ ...f, ...change }))
   }
   symlinkSync(path.join(f.site, 'versions.json'), path.join(f.source, 'pnpm/docs/leak.md'))
@@ -128,10 +133,16 @@ test('v13 releases update the versioned 13.x copy while 12.x stays the latest', 
   const f = fixture(t)
   syncDocs(f)
   const latest = readFileSync(path.join(f.site, 'docs/index.md'), 'utf8')
-  syncDocs({ ...f, line: '13.x', version: '13.0.0' })
+  const alpha = { ...f, line: '13.x', version: '13.0.0-alpha.1' }
+  assert.equal(syncDocs(alpha), true)
+  assert.equal(JSON.parse(readFileSync(path.join(f.site, 'docs-sync.json')))['13.x'].version, alpha.version)
   assert.equal(existsSync(path.join(f.site, 'versioned_sidebars/version-13.x-sidebars.json')), true)
   assert.match(readFileSync(path.join(f.site, 'versioned_docs/version-13.x/index.md'), 'utf8'), /\/docs-assets\/13.x\/img\/test.svg/)
   assert.equal(readFileSync(path.join(f.site, 'docs/index.md'), 'utf8'), latest)
+  assert.equal(syncDocs({ ...alpha, version: '13.0.0-rc.0' }), true)
+  assert.equal(syncDocs(alpha), false)
+  assert.equal(syncDocs({ ...alpha, version: '13.0.0' }), true)
+  assert.equal(syncDocs(alpha), false)
   assert.equal(JSON.parse(readFileSync(path.join(f.site, 'docs-sync.json')))['13.x'].version, '13.0.0')
 })
 
