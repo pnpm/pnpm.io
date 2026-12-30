@@ -35,6 +35,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/setup@v2
+        with:
+          install: false
+      - name: Install site dependencies
+        run: >-
+          pnpm install --filter '.>:prod'
+          --filter '.>vite' --filter '.>@vitejs/plugin-react' --filter '.>sass'
+          --filter '.>path-to-regexp'
       - id: window
         run: echo "hour=$(date -u +%Y-%m-%dT%H)" >> "$GITHUB_OUTPUT"
       - name: Reuse a recent download
@@ -98,6 +105,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/setup@v2
+        with:
+          install: false
       - name: Collect the site
         uses: actions/download-artifact@v4
         with:
