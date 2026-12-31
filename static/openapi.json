@@ -1,0 +1,102 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "pnpm documentation API",
+    "version": "1.0.0",
+    "description": "Search and read the current English pnpm documentation. All operations are public and read-only."
+  },
+  "servers": [{ "url": "https://pnpm.io" }],
+  "externalDocs": { "url": "https://pnpm.io/developers" },
+  "security": [],
+  "paths": {
+    "/api/docs": {
+      "get": {
+        "operationId": "search_pnpm_docs",
+        "summary": "List pages or find up to 10 pages matching a case-insensitive phrase",
+        "parameters": [{
+          "name": "q",
+          "in": "query",
+          "description": "Command, setting or phrase. Omit to list every page.",
+          "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "\\S" },
+          "example": "frozen-lockfile"
+        }],
+        "responses": {
+          "200": {
+            "description": "Matching pages, in order of relevance. No matches returns an empty list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["results"],
+                  "properties": {
+                    "results": { "type": "array", "items": { "$ref": "#/components/schemas/Page" } }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidInput" }
+        }
+      }
+    },
+    "/api/doc": {
+      "get": {
+        "operationId": "get_pnpm_doc",
+        "summary": "Read a documentation page by ID",
+        "parameters": [{
+          "name": "id",
+          "in": "query",
+          "required": true,
+          "description": "Page ID returned by /api/docs.",
+          "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "\\S" },
+          "example": "cli/install"
+        }],
+        "responses": {
+          "200": {
+            "description": "Page metadata and Markdown content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/Page" },
+                    { "type": "object", "required": ["markdown"], "properties": { "markdown": { "type": "string" } } }
+                  ]
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/InvalidInput" },
+          "404": {
+            "description": "Unknown page ID",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Page": {
+        "type": "object",
+        "required": ["id", "title", "url", "version"],
+        "properties": {
+          "id": { "type": "string", "example": "cli/install" },
+          "title": { "type": "string", "example": "pnpm install" },
+          "url": { "type": "string", "format": "uri", "example": "https://pnpm.io/cli/install" },
+          "version": { "type": "string", "example": "12.x" }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": { "error": { "type": "string" } }
+      }
+    },
+    "responses": {
+      "InvalidInput": {
+        "description": "Missing, blank, repeated or oversized parameter",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      }
+    }
+  }
+}

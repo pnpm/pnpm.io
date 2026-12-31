@@ -1,0 +1,102 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { z } from 'zod'
+import { docsTools, maxInputLength } from '../../src/docs-tools.mjs'
+
+const input = z.string().max(maxInputLength).trim().min(1)
+
+export function createHandler (pages) {
+  const index = pages.map(({ markdown, ...page }) => ({
+    page,
+    title: page.title.toLowerCase(),
+    id: page.id.toLowerCase(),
+    headings: markdown.match(/^#+ .*$/gm)?.join('\n').toLowerCase() ?? '',
+    body: markdown.toLowerCase(),
+  }))
+
+  function search (q) {
+    if (!q) return { results: index.map(({ page }) => page) }
+    const query = q.toLowerCase()
+    const matches = [[], [], [], []]
+    for (const { page, id, title, headings, body } of index) {
+      if (id === query || title === query) matches[0].push(page)
+      else if (title.includes(query) || id.includes(query)) matches[1].push(page)
+      else if (headings.includes(query)) matches[2].push(page)
+      else if (body.includes(query)) matches[3].push(page)
+    }
+    return { results: matches.flat().slice(0, 10) }
+  }
+
+  const operations = {
+    search_pnpm_docs: search,
+    get_pnpm_doc: id => pages.find(page => page.id === id),
+  }
+
+  return async (req, res) => {
+    const url = new URL(req.url, 'https://pnpm.io')
+    const { searchParams } = url
+    // Accept the original path and Vercel's internal rewrite destination.
+    const pathname = url.pathname === '/api/index'
+      ? `/api/${searchParams.get('route') || 'docs'}`
+      : url.pathname
+    if (pathname === '/mcp' || pathname === '/api/mcp') return handleMcp(req, res, operations)
+
+    res.setHeader('Access-Control-Allow-Origin', '*')
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.setHeader('Allow', 'GET, HEAD')
+      return json(res, 405, { error: 'Use GET.' })
+    }
+    const tool = docsTools.find(tool => tool.path === (pathname === '/api' ? '/api/docs' : pathname))
+    if (!tool) return json(res, 404, { error: 'Unknown endpoint.' })
+    const values = searchParams.getAll(tool.parameter)
+    if (!values.length && tool.parameter === 'q') return json(res, 200, search())
+    const parsed = input.safeParse(values[0])
+    if (values.length !== 1 || !parsed.success) {
+      return json(res, 400, { error: `Supply one nonempty ${tool.parameter} of at most ${maxInputLength} characters.` })
+    }
+    const result = operations[tool.name](parsed.data)
+    if (!result) return json(res, 404, { error: 'Unknown page ID. Search /api/docs for an ID.' })
+    return json(res, 200, result)
+  }
+}
+
+function json (res, status, value) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
+  res.end(JSON.stringify(value))
+}
+
+async function handleMcp (req, res, operations) {
+  const origin = req.headers.origin
+  if (origin != null && origin !== 'https://pnpm.io') {
+    return json(res, 403, { error: 'Forbidden origin.' })
+  }
+  // This stateless server has no unsolicited events or sessions to close.
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST')
+    return json(res, 405, { error: 'Use Streamable HTTP POST.' })
+  }
+  const server = new McpServer({
+    name: 'pnpm-docs', version: '1.0.0', websiteUrl: 'https://pnpm.io/developers',
+  }, {
+    instructions: 'Search for a pnpm command or setting, then pass a result ID to get_pnpm_doc. Use the returned URL to cite the page.',
+  })
+  for (const { name, description, parameter, parameterDescription } of docsTools) {
+    server.registerTool(name, {
+      description,
+      inputSchema: { [parameter]: input.describe(parameterDescription) },
+      annotations: { readOnlyHint: true },
+    }, args => {
+      const result = operations[name](args[parameter])
+      if (!result) return { isError: true, content: [{ type: 'text', text: 'Unknown page ID. Try search_pnpm_docs.' }] }
+      return { content: [{ type: 'text', text: JSON.stringify(result) }] }
+    })
+  }
+  const transport = new StreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+    maxRequestBodySize: 64 * 1024,
+  })
+  res.once('close', () => server.close())
+  await server.connect(transport)
+  await transport.handleRequest(req, res, req.body)
+}

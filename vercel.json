@@ -28,6 +28,14 @@
   ],
   "rewrites": [
     {
+      "source": "/api/:route(docs|doc|mcp)?",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/mcp",
+      "destination": "/api/index?route=mcp"
+    },
+    {
       "source": "/pnpm.js",
       "destination": "https://get.pnpm.io/v5.js"
     },

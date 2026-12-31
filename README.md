@@ -24,7 +24,8 @@ pnpm install
 pnpm dev
 ```
 
-`pnpm build` builds the whole site into `build/`, and `pnpm preview` serves it.
+`pnpm build` writes the static site to `build/` and bundles the API into
+`api/index.mjs`. Run `pnpm preview` to serve both locally.
 `pnpm check-urls` checks that the build still serves every URL that the site
 served when it was built with Docusaurus (see `scripts/docusaurus-urls.txt`).
 
@@ -34,6 +35,21 @@ translated, download the translations from Crowdin first:
 ```
 CROWDIN_PERSONAL_TOKEN=<token> pnpm download-translations
 ```
+
+## Documentation API
+
+Open `/developers` for the interactive sandbox and `/openapi.json` for the REST
+contract. Both `pnpm dev` and `pnpm preview` serve the read-only API without keys.
+
+- `GET /api/docs` lists the current English pages. Add `?q=frozen-lockfile` to search.
+- `GET /api/doc?id=cli/install` returns the page, including its Markdown.
+- `/mcp` serves MCP over stateless Streamable HTTP. Its manifest is at
+  `/.well-known/mcp.json`. WebMCP registers the same two tools in supported browsers.
+
+The development server reads `docs/` on the first API request. Restart it after
+editing the docs. The production build takes a fresh snapshot and bundles it
+with the MCP SDK. Keep `api/package.json` free of dependencies so Vercel can
+package the function without installing the website in the deploy job.
 
 ## Documentation sources and versions
 

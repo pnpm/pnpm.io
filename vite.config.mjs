@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { pnpmDocsPlugin } from '@pnpm/website.docs.docs-builder'
 import { DOCS_LOCALES } from '@pnpm/website.docs.docs-model'
+import { docsApiPlugin } from './scripts/docs-api/vite.mjs'
 import { benchmarkDataPlugin } from './scripts/vite-benchmark-data.mjs'
 import { docsSourcePaths, readDocsVersions } from './scripts/docs-sources.mjs'
 
@@ -78,6 +79,7 @@ export default {
   plugins: [
     react(),
     benchmarkDataPlugin(),
+    docsApiPlugin(),
     pnpmDocsPlugin({
       versions,
       editBaseUrls: Object.fromEntries(Object.keys(docsSourcePaths).map(name => [name, 'https://github.com/pnpm/pnpm/edit/main'])),
