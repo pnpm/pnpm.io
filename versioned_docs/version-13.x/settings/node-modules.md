@@ -26,7 +26,7 @@ project uses a directory named after its last part, such as `vendor` for
 
 Defines what linker should be used for installing Node packages. Scalar values remain supported. Object values select a linker with `type` and group linker-specific options with it.
 
-Configuration sources replace the selected linker. Options provided by a higher-priority object override the same options from lower-priority sources. Flat settings such as `hoistPattern`, `publicHoistPattern`, and `hoistingLimits` remain supported as aliases. When a source sets both a flat setting and its object form, the object form wins. The environment variable `PNPM_CONFIG_NODE_LINKER` and `--config.node-linker` accept the object as JSON.
+Configuration sources replace the selected linker. Options provided by a higher-priority object override the same options from lower-priority sources. The flat settings `hoist`, `hoistPattern`, `publicHoistPattern`, `shamefullyHoist`, and `hoistingLimits` are deprecated aliases of the object form. When a source sets both a flat setting and its object form, the object form wins, except for `shamefullyHoist`. The environment variable `PNPM_CONFIG_NODE_LINKER` and `--config.node-linker` accept the object as JSON.
 
 An omitted or `null` `hoist`, `public`, `private`, or `hoistingLimits` keeps the value from lower-priority sources. An explicit `shamefullyHoist` replaces the public patterns, whichever source sets it. An empty pattern list disables hoisting to that destination. If both `public` and `private` patterns match a package, the public pattern takes precedence.
 
@@ -194,7 +194,7 @@ before cloning; on macOS it tries cloning before hardlinking.
 * **copy** - copy packages from the store
 * **clone** - clone (AKA copy-on-write or reference link) packages from the store
 
-A package that a lifecycle script or a patch will still write must not share files with the store, so pnpm imports it with `clone-or-copy` when this setting is `auto`, `hardlink`, or `clone`. With `copy`, such a package is copied like every other package. In a project-local isolated store, an unpatched dependency explicitly denied in `allowBuilds` uses the configured import method. If you later allow its script, pnpm detaches shared files before running it.
+A package that a lifecycle script or a patch will still write must not share files with the store, so pnpm imports it with `clone-or-copy` when this setting is `auto`, `hardlink`, or `clone`. With `copy`, such a package is copied like every other package. In a project-local isolated store, an unpatched dependency whose script is not allowed in `allowBuilds` uses the configured import method. If you later allow its script, pnpm detaches shared files before running it.
 
 Cloning, like copying, keeps `node_modules` separate from the store. You may edit files in your `node_modules` and they will not be modified in the central content-addressable store. Unlike a copy, a clone shares its data with the store file until one of them is written, so its contents take no extra disk space.
 
@@ -335,6 +335,8 @@ virtualStoreType: project
 
 `global` is the default layout: a single [global virtual store](../global-virtual-store.md) shared by every project on the machine, with each project's `node_modules` holding only symlinks into it. `project` gives every project its own virtual store inside `node_modules/.pnpm`.
 
+Runtimes, such as a `node@runtime:` dependency, and [tools](../tools.md#how-a-tool-is-installed) with their dependencies live in the global virtual store with either store type, so projects that install the same runtime or tool share one copy. The `hoisted` linker, which writes no virtual store, places them in the project's `node_modules`.
+
 It can also be set through the `PNPM_CONFIG_VIRTUAL_STORE_TYPE` env variable and read back with `pnpm config get virtualStoreType`.
 
 The setting is independent of [`nodeLinker`](#nodelinker): `isolated` and `pnp` both work with either store type, and `hoisted` writes no virtual store at all, so it is unaffected.
@@ -380,6 +382,8 @@ The location of the [global virtual store](#virtualstoretype). It takes preceden
 * Default: **true**
 * Type: **boolean**
 
+Deprecated. Use `hoist.private` in the [`nodeLinker`](#nodelinker) object. `hoist: false` corresponds to `hoist.private: []`. In the object, `hoist: false` turns off public hoisting too.
+
 When `true`, all dependencies are hoisted to `node_modules/.pnpm/node_modules`. This makes
 unlisted dependencies accessible to all packages inside `node_modules`.
 
@@ -387,6 +391,8 @@ unlisted dependencies accessible to all packages inside `node_modules`.
 
 * Default: **['\*']**
 * Type: **string[]**
+
+Deprecated. Use `hoist.private` in the [`nodeLinker`](#nodelinker) object. `hoistPattern: null` corresponds to `hoist.private: []`.
 
 Tells pnpm which packages should be hoisted to `node_modules/.pnpm/node_modules`. By
 default, all packages are hoisted - however, if you know that only some flawed
@@ -419,6 +425,8 @@ In a workspace, the pattern is matched against the names of the workspace projec
 
 * Default: **[]**
 * Type: **string[]**
+
+Deprecated. Use `hoist.public` in the [`nodeLinker`](#nodelinker) object. `publicHoistPattern: null` corresponds to `hoist.public: []`.
 
 Unlike `hoistPattern`, which hoists dependencies to a hidden modules directory
 inside the virtual store, `publicHoistPattern` hoists dependencies matching
@@ -469,8 +477,11 @@ Because `hoistPattern` defaults to `['*']` and `publicHoistPattern` to `[]`, the
 This is how a tool that resolves packages by name from the workspace root finds a project of the workspace. The usual case is ESLint loading a plugin that is developed in the same monorepo:
 
 ```yaml title="pnpm-workspace.yaml"
-publicHoistPattern:
-  - "*eslint*"
+nodeLinker:
+  type: isolated
+  hoist:
+    public:
+      - "*eslint*"
 ```
 
 With that setting, a workspace project named `eslint-plugin-acme` appears at `<workspace_root>/node_modules/eslint-plugin-acme`, even if no `package.json` lists it as a dependency.
@@ -488,6 +499,8 @@ Details worth knowing:
 * Default: **false**
 * Type: **Boolean**
 
+Deprecated. Use `hoist.public` in the [`nodeLinker`](#nodelinker) object. `shamefullyHoist: true` corresponds to `hoist.public: ['*']`, and `false` to `hoist.public: []`.
+
 By default, pnpm creates a semistrict `node_modules`, meaning dependencies have
 access to undeclared dependencies but modules outside of `node_modules` do not.
 With this layout, most of the packages in the ecosystem work with no issues.
@@ -499,11 +512,15 @@ root of `node_modules`, you can set this to `true` to hoist them for you.
 * Default: **none**
 * Type: **none**, **projects**, **dependencies**
 
+Deprecated. Use `hoistingLimits` in the [`nodeLinker`](#nodelinker) object.
+
 Controls how far dependencies are hoisted when using `nodeLinker: hoisted`. This setting mirrors Yarn's `nmHoistingLimits`.
 
 * **none** - hoist as far as possible (the default).
 * **projects** - hoist only as far as each workspace project, preventing dependencies from being hoisted above the project that depends on them. pnpm also accepts its earlier name, `workspaces`.
 * **dependencies** - hoist only up to each workspace project's direct dependencies, preventing transitive dependencies from being hoisted into the project's `node_modules`.
+
+When a direct dependency gets its peer dependency from the project, it shares the project's copy.
 
 ### externalDependencies
 

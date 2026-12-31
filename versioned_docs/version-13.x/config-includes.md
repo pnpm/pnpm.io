@@ -55,7 +55,9 @@ A path is relative to the include path as written in `pnpm-workspace.yaml`, even
 
 A source is delegated either a list of settings or `'*'`.
 
-A catalog, `overrides`, and `permissions` each hold their `unused` policy, so delegating one also delegates its policy. Use `catalog.mode` and `catalog.defaultSaveTarget` to delegate `catalogMode` and `saveCatalogName`, which apply to every catalog. The nested `catalog` form also declares the default catalog, even when `entries` is empty.
+Delegating [`trustPolicy`](./settings/dependency-resolution.md#trustpolicy) lets the source set the mode and any field in the mapping. Each field it defines also owns the corresponding flat setting. For example, if the source sets `trustPolicy.exclude`, another file cannot set `trustPolicyExclude`. If the source sets `trustPolicy.unused: prune`, pnpm removes unused exclusions from the local file that defines them, even when that file uses the flat setting.
+
+A catalog, `overrides`, `permissions`, and `patchedDependencies` each hold their `unused` policy, so delegating one also delegates its policy. Use `catalog.mode` and `catalog.defaultSaveTarget` to delegate `catalogMode` and `saveCatalogName`, which apply to every catalog. The nested `catalog` form also declares the default catalog, even when `entries` is empty.
 
 A list both permits and reserves its settings. The file may define only the listed settings, and no other source may define them, even when the file omits them:
 
@@ -69,7 +71,7 @@ Here `catalog.yaml` may define only the default catalog. Defining `minimumReleas
 
 A local file delegated `'*'` may define any setting no other source owns, and owns the settings it defines. Use `'*'` only for a file that is as protected as `pnpm-workspace.yaml`.
 
-Settings defined in `pnpm-workspace.yaml` itself belong to it. When two sources claim the same setting, pnpm fails with `ERR_PNPM_DUPLICATE_SETTING`. The order of `include` never decides between them. Different spellings of one setting, such as `noProxy` and `noproxy`, share one owner.
+Settings defined in `pnpm-workspace.yaml` itself belong to it. When two sources claim the same setting, pnpm fails with `ERR_PNPM_DUPLICATE_SETTING`, except for `patchedDependencies`: multiple config dependencies may share `patchedDependencies` alongside at most one local owner (`pnpm-workspace.yaml` or one local included file), with local settings and earlier entries in `include` taking precedence on conflicting selectors. The order of `include` never decides between them for other settings. Different spellings of one setting, such as `noProxy` and `noproxy`, share one owner.
 
 A delegated setting that its owner omits is not set by the project. The global `config.yaml`, environment variables, and the built-in default still apply.
 
@@ -117,7 +119,7 @@ minimumReleaseAge: 1440
 trustPolicy: no-downgrade
 ```
 
-The file must stay inside the package. A missing or unreadable `pnpm.config` fails with `ERR_PNPM_INVALID_CONFIG_DEPENDENCY_ENTRY`. The package may define only the settings `include` delegates to it, so a new version cannot take over another setting. Some settings cannot be delegated to a config dependency. These include `configDependencies`, `pnpmfile`, `globalPnpmfile`, `bootConfig`, `packages`, `scriptShell`, and settings that hold paths, such as `patchedDependencies`, `storeDir`, and `lockfileDir`. No source can be delegated `include`.
+The file must stay inside the package. A missing or unreadable `pnpm.config` fails with `ERR_PNPM_INVALID_CONFIG_DEPENDENCY_ENTRY`. The package may define only the settings `include` delegates to it, so a new version cannot take over another setting. Some settings cannot be delegated to a config dependency. These include `configDependencies`, `pnpmfile`, `globalPnpmfile`, `bootConfig`, `packages`, `scriptShell`, and directory settings such as `storeDir` and `lockfileDir`. `patchedDependencies` can be delegated to one or more config dependencies, with patch file paths resolved inside each config dependency package. Delegating `patchedDependencies` to a config dependency also lets it set `patchedDependencies.unused`, which applies only to that package's patches. No source can be delegated `include`.
 
 Commands that install config dependencies fail when the settings of an included config dependency cannot be loaded. `pnpm config get` and `pnpm config list` still work before the first install, and warn that settings owned by a config dependency that is not installed are missing.
 
@@ -136,7 +138,7 @@ include:
   '@acme/pnpm-policy': [minimumReleaseAge, trustPolicy]
 ```
 
-`bootConfig` accepts `minimumReleaseAge`, `minimumReleaseAgeExclude`, `minimumReleaseAgeStrict`, `minimumReleaseAgeIgnoreMissingTime`, `trustPolicy`, `trustPolicyExclude`, and `trustPolicyIgnoreAfter`. For each setting it leaves unset or sets to `null`, the boot phase uses the regular value of that setting. For a setting a config dependency owns, that is the value from the global `config.yaml`, the environment, or the built-in default.
+Inside `bootConfig`, use the scalar form of `trustPolicy` and the flat settings for exceptions. `bootConfig` accepts `minimumReleaseAge`, `minimumReleaseAgeExclude`, `minimumReleaseAgeStrict`, `minimumReleaseAgeIgnoreMissingTime`, `trustPolicy`, `trustPolicyExclude`, and `trustPolicyIgnoreAfter`. For each setting it leaves unset or sets to `null`, the boot phase uses the regular value of that setting. For a setting a config dependency owns, that is the value from the global `config.yaml`, the environment, or the built-in default.
 
 ## Protecting the configuration
 

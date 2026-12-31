@@ -33,6 +33,28 @@ pnpm fails with `ERR_PNPM_UNSCOPED_AUTH` when a `.npmrc`, `auth.ini`, or the com
 //registry.npmjs.org/:_authToken=<token>
 ```
 
+### The flat hoisting settings are deprecated
+
+pnpm warns about `hoist`, `hoistPattern`, `publicHoistPattern`, `shamefullyHoist`, and `hoistingLimits` in `pnpm-workspace.yaml`. They still apply. pnpm 12.23.0 and newer accept the [`nodeLinker`](./settings/node-modules.md#nodelinker) object.
+
+Keep your current linker. Remove settings that none of your linkers use.
+
+- With `hoisted`, move only `hoistingLimits` into the `nodeLinker` object.
+- With `isolated`, move `hoistPattern` to `hoist.private` and `publicHoistPattern` to `hoist.public`. For `shamefullyHoist: false`, set `public: []`.
+- With `pnp` or `loaded`, remove all five settings.
+
+For example, a project with `shamefullyHoist: true` and `hoist: false` can keep its layout with this configuration.
+
+```yaml title="pnpm-workspace.yaml"
+nodeLinker:
+  type: isolated
+  hoist:
+    public: ['*'] # shamefullyHoist: true
+    private: [] # hoist: false
+```
+
+Replace a `null` `hoistPattern` or `publicHoistPattern` with `[]`. In the object, `null` keeps the pattern from lower-priority sources.
+
 ### A relative `storeDir` in the global `config.yaml` fails
 
 pnpm fails with `ERR_PNPM_RELATIVE_STORE_DIR` when [`storeDir`](./settings/store.md#storedir) in the global `config.yaml` is a relative path. Use an absolute path or one that starts with `~/`.
@@ -50,6 +72,8 @@ pnpm caches a dependency build that changes no files in its package. Other insta
 A project gets a peer dependency only from its own dependencies, or from the workspace root's dependencies with [`resolvePeersFromWorkspaceRoot`](./settings/peer-dependencies.md#resolvepeersfromworkspaceroot). Another workspace project no longer supplies one. pnpm 13 no longer has the `projectScopedOptionalPeers` setting. Delete it from `pnpm-workspace.yaml`.
 
 With [`autoInstallPeers: false`](./settings/peer-dependencies.md#autoinstallpeers), a required peer that another project supplied in pnpm 12 is now reported as missing. Add it to the project's dependencies, or to the workspace root's. With the default `autoInstallPeers: true`, pnpm installs it for the project, unless the project's dependencies require conflicting versions of it. Resolve such a conflict as described in [Version conflicts](./settings/peer-dependencies.md#version-conflicts).
+
+Projects that install the same package no longer share the instance that has the most optional peers resolved, as they did with `dedupePeerDependents`. Each project gets the instance that has the optional peers its own dependencies provide, so a workspace can hold several instances of one package. A type from one instance is not assignable to the same type from another when its class has private members. This can break type checking of a workspace package that exports helpers typed with such a package. To give every project the same instance, add its optional peers to the workspace root's dependencies and keep `resolvePeersFromWorkspaceRoot` on. A project that depends on another version of such a peer keeps its own instance, so use one version of each peer across the workspace.
 
 A lockfile from pnpm 12 keeps peers that another project supplied until pnpm resolves it again. Run `pnpm dedupe` to apply the new rule right away.
 
@@ -98,6 +122,12 @@ pnpm 13 reports these settings as unrecognized. If the running pnpm satisfies th
 
 pnpm 12 ignored the `scriptsPrependNodePath` setting. pnpm 13 reports it as an unrecognized setting. If the running pnpm satisfies the project's pin, `pnpm install` fails with `ERR_PNPM_UNRECOGNIZED_WORKSPACE_SETTINGS`. Delete the setting from `pnpm-workspace.yaml`.
 
+### `recursiveInstall` is no longer recognized
+
+pnpm 13 reports `recursiveInstall` as an unrecognized setting. If the running pnpm satisfies the project's pin, `pnpm install` fails with `ERR_PNPM_UNRECOGNIZED_WORKSPACE_SETTINGS`. Delete `recursiveInstall` from `pnpm-workspace.yaml`.
+
+Inside a workspace, commands that default to workspace scope (`install`, `install-test`, `ci`, `update`, `outdated`, `dedupe`, `prune`, `why`, `peers`, and at the workspace root `list`, `ll`, and `licenses list`) now select all workspace projects by default. With `sharedWorkspaceLockfile: false`, `pnpm peers` run inside a workspace member still checks only that member; pass `-r` to check the whole workspace. Elsewhere, pass `--no-recursive` to select only the current project, or `--filter "{.}..."` to select the current project and its workspace dependencies.
+
 ### Settings deprecated in pnpm 12 are removed
 
 pnpm 13 does not read the settings below. pnpm 12 warns about each one in `pnpm-workspace.yaml`. pnpm 13 reports it as an unrecognized setting and names its replacement. If the running pnpm satisfies the project's pin, `pnpm install` fails with `ERR_PNPM_UNRECOGNIZED_WORKSPACE_SETTINGS`. pnpm 13 also ignores these settings in the global `config.yaml` and in `.npmrc`. `PNPM_CONFIG_AUDIT_LEVEL` and `PNPM_CONFIG_NODE_PACKAGE_MAP_TYPE` still work, because they are the environment form of `audit.level` and `nodePackageMap.type`. The other settings' environment variables are ignored.
@@ -107,7 +137,7 @@ pnpm 13 does not read the settings below. pnpm 12 warns about each one in `pnpm-
 | `auditConfig` | [`audit.ignore`](./cli/audit.md#auditignore), holding the `ignoreGhsas` list |
 | `auditLevel` | [`audit.level`](./cli/audit.md#auditlevel) |
 | `catalogPrune`, `cleanupUnusedCatalogs` | [`unused: prune`](./settings/other.md#catalogentries-and-catalogunused) in each catalog to prune, with the catalog's packages under `entries`. If the setting was `false`, or the file also sets `catalog.unused`, remove it. |
-| `dedupePeerDependents` | None. Delete it. See [Peers come only from the project](#peers-come-only-from-the-project). A frozen install fails on a lockfile that records `dedupePeerDependents: true`. pnpm 12 records it only with `lockfile.format: v13` or `lockfile.includeResolutionSettings`. Run `pnpm install --no-frozen-lockfile` to resolve it again. |
+| `dedupePeerDependents` | None. Delete it. [Peers come only from the project](#peers-come-only-from-the-project) shows how to keep one instance of a package across projects. A frozen install fails on a lockfile that records `dedupePeerDependents: true`. pnpm 12 records it only with `lockfile.format: v13` or `lockfile.includeResolutionSettings`. Run `pnpm install --no-frozen-lockfile` to resolve it again. |
 | `dedupePeers` | None. Delete it. A frozen install fails on a lockfile resolved with `dedupePeers: true`. Run `pnpm install --no-frozen-lockfile` to resolve it again. |
 | `enableGlobalVirtualStore` | [`virtualStoreType`](./settings/node-modules.md#virtualstoretype): `global` for `true`, `project` for `false` |
 | `ignoredOptionalDependencies` | [`overrides`](./settings/dependency-resolution.md#dependency-type-selectors) with `"<name>:optional": "-"` for each name or glob. An override has no `!` exception, so replace a `!` entry by listing the packages its glob should still remove. A frozen install fails on a lockfile that still records a non-empty list. Run `pnpm install --no-frozen-lockfile` to resolve it again. |
@@ -138,6 +168,18 @@ pnpm 12 warned when a tarball included a `.env` or `.env.<name>` file that no en
 
 By default, pnpm links dependencies from the [global virtual store](./global-virtual-store.md) under `<store-path>/links`, unless [`globalVirtualStoreDir`](./settings/node-modules.md#globalvirtualstoredir) overrides that location. With this default, `node_modules/.pnpm` no longer holds the packages. Tools that read packages from `node_modules/.pnpm`, or that copy `node_modules` to another machine, can break. Set [`virtualStoreType: project`](./settings/node-modules.md#virtualstoretype) in `pnpm-workspace.yaml` to keep packages inside the project. pnpm 13 no longer reads `enableGlobalVirtualStore`, so replace `enableGlobalVirtualStore: false` with `virtualStoreType: project`.
 
+### `pnx --shell-mode` requires `--package`
+
+[`pnx --shell-mode`](./cli/pnx.md#--shell-mode--c), or `-c`, fails without `--package`. pnpm 12 took the first argument as the package to install. Name the package with `--package`, and call its command in the script:
+
+| pnpm 12 | pnpm 13 |
+| --- | --- |
+| `pnx -c cowsay hi` | `pnx --package cowsay -c cowsay hi` |
+
+A runtime named with `--package` installs the npm package that shares its name, except for `bun`, which pnpm also provisions as a package manager. For `node` and `deno`, spell the release with the [`runtime:` protocol](./cli/runtime.md): `pnx --package node@runtime:22 -c node --version`.
+
+`pnpm create --shell-mode` still takes the starter kit name as its first argument.
+
 ### A filter that matches no project fails
 
 [`failIfNoMatch`](./workspaces.md#failifnomatch) is on by default. A command exits with code 1 when its `--filter` or `--filter-prod` selectors match no project. If a script expects such a command to succeed, pass `--no-fail-if-no-match` to it or set `failIfNoMatch: false` in `pnpm-workspace.yaml`. A recursive command without a filter that selects no project still succeeds, even with `--fail-if-no-match`.
@@ -164,7 +206,7 @@ pnpm 13 writes `pnpm-lock.yaml` in the [`v13` format](./settings/store.md#lockfi
 
 ### `pnpm update`, `pnpm outdated`, and `pnpm licenses list` cover the workspace
 
-Inside a workspace, [`pnpm update`](./cli/update.md) and [`pnpm outdated`](./cli/outdated.md) act on every workspace project, even when run from a member directory. At the workspace root, [`pnpm licenses list`](./cli/licenses.md) reports every workspace project. To update or check only the current project, pass `--no-recursive`, as in `pnpm --no-recursive update`. With [`recursiveInstall: false`](./settings/cli.md#recursiveinstall), these commands select the current project and its workspace dependencies.
+Inside a workspace, [`pnpm update`](./cli/update.md) and [`pnpm outdated`](./cli/outdated.md) act on every workspace project, even when run from a member directory. At the workspace root, [`pnpm licenses list`](./cli/licenses.md) reports every workspace project. To update or check only the current project, pass `--no-recursive`, as in `pnpm --no-recursive update`.
 
 ### `autoDedupe` is on by default
 

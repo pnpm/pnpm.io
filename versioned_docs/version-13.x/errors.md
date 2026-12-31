@@ -7,6 +7,12 @@ An error pnpm raises carries a code that starts with `ERR_PNPM_`. The code is pr
 
 The codes are listed in alphabetical order. A code that is not listed here is explained by its own message.
 
+## ERR_PNPM_AMBIGUOUS_WORKSPACE_PACKAGE
+
+A dependency selects a workspace project by name and version, but more than one project in the workspace has that name and version. The message names the project, the dependency, and the directories of the matching projects.
+
+Give each of those projects a unique name or version, or reference the intended one by its directory, such as `workspace:../dir`.
+
 ## ERR_PNPM_BAD_RUNTIME_VERSION
 
 The root project declares a runtime in [`devEngines.runtime`](./package_json.md#devenginesruntime) or `engines.runtime` with `onFail` set to `error`, and the installed version of that runtime does not satisfy the declared range. The message names the wanted range and the current version.
@@ -53,6 +59,12 @@ A frozen install found that a setting recorded in `pnpm-lock.yaml` differs from 
 
 Run `pnpm install` without `--frozen-lockfile` and commit the updated lockfile.
 
+## ERR_PNPM_LOCKFILE_MERGE_CONFLICT
+
+A frozen install (`pnpm install --frozen-lockfile`, the default in CI) or `pnpm ci` found Git merge conflict markers in `pnpm-lock.yaml`.
+
+Run `pnpm install --no-frozen-lockfile` to [merge the conflicts](./git.md#merge-conflicts). Review and commit the updated lockfile.
+
 ## ERR_PNPM_MISSING_RUNTIME_VERSION_RANGE
 
 A runtime declared in [`devEngines.runtime`](./package_json.md#devenginesruntime) or `engines.runtime` has no `version`, and `onFail` is `error`.
@@ -83,7 +95,21 @@ For instance, package `foo` has `bar@1.0.0` in the `dependencies`:
 
 However, there is only `bar@2.0.0` in the workspace, so `pnpm install` will fail.
 
-To fix this error, all dependencies that use the [workspace protocol] should be updated to use versions of packages that are present in the workspace. This can be done either manually or using the `pnpm -r update` command.
+To fix this error, update the dependency in `foo` using [`update --workspace`](./cli/update.md#--workspace):
+
+```sh
+pnpm --filter foo update bar --workspace
+```
+
+This accepts the new major version of `bar` in the workspace and rewrites the [workspace protocol] range. By default, `workspace:1.0.0` becomes `workspace:*`, and `workspace:^1.0.0` becomes `workspace:^`.
+
+The command fails with the same error while any other mismatch remains in the workspace. Select every affected project and list every mismatched package:
+
+```sh
+pnpm --filter foo --filter baz update bar qux --workspace
+```
+
+If you need to pin the dependency to a specific version, manually change it to `workspace:2.0.0` in `foo`'s `package.json` and run `pnpm install`.
 
 [workspace protocol]: ./workspaces.md#workspace-protocol-workspace
 

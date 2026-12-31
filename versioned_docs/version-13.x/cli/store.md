@@ -10,7 +10,19 @@ Managing the package store.
 ### status
 
 Checks the packages listed in the current project's lockfile for modifications
-in the project or global virtual store.
+in the project or global virtual store. With
+[`gitBranchLockfile`](../settings/store.md#gitbranchlockfile) enabled, pnpm
+uses the current branch's lockfile and falls back to `pnpm-lock.yaml` if the
+branch has no lockfile. On branches configured to
+[merge lockfiles](../settings/store.md#mergegitbranchlockfilesbranchpattern),
+pnpm uses `pnpm-lock.yaml` and ignores the lockfiles of other branches.
+
+When [`virtualStoreType`](../settings/node-modules.md#virtualstoretype) is
+`global`, pnpm checks the packages recorded by the last install if that record
+is available.
+
+If pnpm finds no lockfile for the project, it checks nothing and returns exit
+code 0.
 
 Returns exit code 0 if the content of the package is the same as it was at the
 time of unpacking. Otherwise it fails with `ERR_PNPM_MODIFIED_DEPENDENCY` and
@@ -121,12 +133,32 @@ store since v12.25.0 are removed, because a workspace installed by an earlier
 pnpm version may still link the others. A workspace keeps every crate it has
 linked, including the crates its `Cargo.lock` no longer uses.
 
+`pnpm store prune` also removes builds of `crate:` development dependencies that
+no writable install used since the previous prune, along with older build
+generations that `pnpm install --force` left behind. Installs with
+`frozenStore` do not record usage, so a subsequent writable prune can remove a
+build that only frozen installs reused.
+
 `pnpm store prune` fails with `ERR_PNPM_FROZEN_STORE_WRITE` when
 [`frozenStore`](../settings/store.md#frozenstore) is enabled.
 
 Since v12.7.0, `pnpm store prune` also removes private copies of pnpm or a
 runtime that a killed pnpm process left behind. pnpm makes such a copy when a
 project pins a version that another pnpm process is installing at that moment.
+
+Since v12.30.0, `pnpm store prune` also removes the package manager versions
+that no pnpm ran since the previous prune, unless a command still runs on
+them. pnpm downloads a version that a project pins into
+`<PNPM_HOME>/package-manager-store`. A removed version is
+downloaded again the next time a project uses it. Runs with `frozenStore`
+do not count as uses. Neither do runs started by pnpm versions older than
+v12.30.0, so the first prune after an upgrade can remove a version that only
+an older pnpm ran.
+
+Installs wait until a running `pnpm store prune` finishes. Since v12.32.0, pnpm
+prints a warning when that takes longer than a few seconds, and a project that
+pins an installed pnpm version starts it without waiting for the prune of the
+project store.
 
 `pnpm install` registers the project in the `projects` directory of the store, `"$(pnpm store path)/projects"`, with or without the global virtual store. Each entry is a symlink to the project directory, so `ls -l "$(pnpm store path)/projects"` lists the projects that use a store.
 

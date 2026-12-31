@@ -20,7 +20,7 @@ when a newer release of its channel is out. Select it with `rust` or leave it
 out with `!rust`. `--compatible` does not list it, because a pinned release
 moves only with [`pnpm update --latest`](./update.md#--latest--l).
 
-Inside a workspace, `pnpm outdated` checks all workspace projects by default, even from a member directory. Like `pnpm update`, it honors [`recursiveInstall`](../settings/cli.md#recursiveinstall). Use `pnpm --no-recursive outdated` to check only the current project.
+Inside a workspace, `pnpm outdated` checks all workspace projects by default, even from a member directory. Use `pnpm --no-recursive outdated` to check only the current project.
 
 `pnpm outdated` exits with code 1 when any dependency is outdated.
 Without a lockfile, the `Current` column shows the version installed in
@@ -48,6 +48,16 @@ pnpm outdated "*gulp-*" @babel/core
 Check for outdated dependencies in every package found in subdirectories, or in
 every workspace package when executed inside a workspace.
 
+The table and list formats do not split a package's row by the dependency type
+the projects declare it as. The `Dependents` column names the projects that use
+a package only if they declare it in `package.json` with different specifiers,
+have it at different versions, or some other project that declares it is up to
+date. For Cargo and Python dependencies, only different versions make the
+column name projects. The column is left out when no package needs it.
+`--format json` lists every dependent.
+
+Added in: v12.30.0
+
 ### --filter &lt;package_selector\>
 
 [Read more about filtering.](../filtering.md)
@@ -58,7 +68,7 @@ List outdated global packages.
 
 ### --long
 
-Print details.
+Print details. For packages from npm registries, this adds an `Age` column with the time since the latest version was published, in its largest whole unit: `45m`, `3h`, `12d`, `5mo`, or `2y`. A month counts as 30 days and a year as 365 days. If [`referenceTime`](../settings/dependency-resolution.md#referencetime) is set, the age counts back from it. With `--json`, each entry's `latestManifest` gets a `publishedAt` timestamp.
 
 ### --format &lt;format\>
 

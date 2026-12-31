@@ -13,15 +13,17 @@ In a CI environment, installation fails if a lockfile is present but needs an
 update. To allow lockfile updates in CI, run `pnpm install --no-frozen-lockfile`.
 
 Inside a [workspace], `pnpm install` installs all dependencies in all the
-projects. If you want to disable this behavior, set the
-[`recursiveInstall`](../settings/cli.md#recursiveinstall) setting to `false`.
+projects. Pass `--no-recursive` to install only the current project, or
+`--filter "{.}..."` to install the current project and its workspace
+dependencies.
 
 When a workspace project changes, unchanged direct dependencies in other projects
 keep their locked versions if those versions still satisfy their declared ranges.
-Within the changed project, if a new or changed dependency raises its peer
-requirement, pnpm can upgrade a locked direct dependency to a newer version that
-satisfies both the project's range and the peer requirements. If satisfying the peer would
-require a downgrade, pnpm keeps the locked version and reports the unmet peer.
+Within the changed project, if a new or changed dependency, or one of its
+dependencies, raises a peer requirement, pnpm can upgrade a locked direct
+dependency to a newer version that satisfies both the project's range and the
+peer requirements. If satisfying the peer would require a downgrade, pnpm keeps
+the locked version and reports the unmet peer.
 Use [`pnpm update`](update.md) to request dependency updates.
 
 Changes to a workspace package's `bin` field are linked into its dependents'
@@ -331,6 +333,9 @@ permissions:
 ### --filter &lt;package_selector>
 
 [Read more about filtering.](../filtering.md)
+
+A selector can also name direct dependencies to install, such as
+`--filter ".>eslint"`. See [installing some dependencies](../filtering.md#dependency-selectors).
 
 import CpuFlag from '../settings/_cpuFlag.mdx'
 

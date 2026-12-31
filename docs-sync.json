@@ -13,5 +13,10 @@
     "version": "0.1.0-alpha.25",
     "releaseCommit": "ba4752a02a0f2d7a7f28dc3faa09b410ba2706ad",
     "docsCommit": "ba4752a02a0f2d7a7f28dc3faa09b410ba2706ad"
+  },
+  "13.x": {
+    "version": "13.0.0-alpha.1",
+    "releaseCommit": "ce09dddd2ecba17eed3c10363dbd0eff02d63cbe",
+    "docsCommit": "ce09dddd2ecba17eed3c10363dbd0eff02d63cbe"
   }
 }

@@ -38,7 +38,7 @@ Verifies the ECDSA registry signatures of installed registry packages against th
 
 Signatures are verified against the package integrity recorded in the lockfile. A package without recorded integrity cannot pass verification.
 
-A registry signs the integrity of a package's `.tgz`. When the lockfile pins tars with [`lockfile.integrityTarget: tar`](../settings/store.md#lockfileintegritytarget), the signature is verified against the `.tgz` integrity the registry publishes, once pnpm has tied it to the tar hash in the lockfile. The store answers for a package it holds. Any other package is downloaded and checked. A package that cannot be tied is reported as invalid, with the reason.
+A registry signs the integrity of a package's `.tgz`. When the lockfile pins tars with [`lockfile.integrityTarget: tar`](../settings/store.md#lockfileintegritytarget), the signature is verified against the `.tgz` integrity the registry publishes, once pnpm has tied it to the tar hash in the lockfile. The store answers for a package whose tar hash it recorded, as it does for one installed with that setting. Any other package is downloaded and checked. A package that cannot be tied is reported as invalid, with the reason.
 
 The command exits with code `1` if any package has an invalid signature, or if a registry advertises signing keys but a package was published without a signature. Combine with `--json` to get machine-readable output.
 
@@ -75,13 +75,21 @@ The command exits with code `1` if any installed package is incompatible. `--pro
 
 Only print advisories with severity greater than or equal to `<severity>`. Advisories below this level also do not fail the command.
 
+An advisory whose severity is missing or not one of these values is reported with the severity `unknown`. It is printed and fails the command at every audit level.
+
 This can also be set via [`audit.level`](#auditlevel) in `pnpm-workspace.yaml`.
 
 ### --fix
 
 Add overrides to the `pnpm-workspace.yaml` file to force non-vulnerable versions of the dependencies.
 
+If an existing override still allows a vulnerable version, `--fix` updates its value to a patched version. It lists overrides it cannot update this way, such as those with a wildcard package name.
+
 Use `--fix=update` to fix vulnerabilities by updating the vulnerable packages in the lockfile instead of adding overrides.
+
+If a package only accepts vulnerable versions of its dependency, `--fix=update` also updates that package when a newer version within its declared range no longer leads to a vulnerable version. The [`minimumReleaseAge`](../settings/dependency-resolution.md#minimumreleaseage) and [`trustPolicy`](../settings/dependency-resolution.md#trustpolicy) settings apply to the newer version as in any update. Packages listed in [`update.ignoreDeps`](../settings/dependency-resolution.md#updateignoredeps) are not updated for this reason.
+
+When [`update.changeset`](../settings/dependency-resolution.md#updatechangeset) is `true`, `--fix=update` also writes a [change intent](../versioning.md) for the workspace packages whose dependencies it changed, with the same rules as [`pnpm update --changeset`](./update.md#--changeset).
 
 When [`minimumReleaseAge`](../settings/dependency-resolution.md#minimumreleaseage) would block the minimum patched version, `--fix` adds it to [`minimumReleaseAgeExclude`](../settings/dependency-resolution.md#minimumreleaseageexclude) in `pnpm-workspace.yaml` so it can be installed.
 

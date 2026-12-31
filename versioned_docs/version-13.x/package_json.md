@@ -253,7 +253,7 @@ Added in: v12.29.0
 
 If this is set to `true`, pnpm skips the dependency when it cannot be installed on the current platform, as it would skip an entry of `optionalDependencies`. The dependency stays in the group that declares it, so a dependency in `devDependencies` is still left out by `pnpm install --prod` and is not installed for the consumers of a published package.
 
-Use it for [tools](./package-sources.md#tools-from-their-publishers), which can only be development dependencies:
+Use it for [tools](./tools.md#tools-from-their-publishers), which can only be development dependencies:
 
 ```json title="package.json"
 {
@@ -270,7 +270,27 @@ Use it for [tools](./package-sources.md#tools-from-their-publishers), which can 
 
 On a platform that the tool has no download for, `pnpm install` leaves `cargo-udeps` out and succeeds.
 
+`pnpm install` fails when it cannot resolve the dependency, for example because the registry has no such package or version. The same holds for an entry of `optionalDependencies`.
+
 The setting applies to the direct dependencies of the project that declares it.
+
+
+### dependenciesMeta.*.tool
+
+`true` marks an entry of `devDependencies` as a [tool](./tools.md#npm-packages-as-tools). pnpm links only the tool's commands into the project, and installs the tool and its dependencies apart from the project's other dependencies. `pnpm add` sets it on every tool it adds. A `crate:`, `aqua:`, or `gh-release:` entry is a tool without it.
+
+```json title="package.json"
+{
+  "devDependencies": {
+    "turbo": "^2.3.0"
+  },
+  "dependenciesMeta": {
+    "turbo": {
+      "tool": true
+    }
+  }
+}
+```
 
 ## peerDependencies
 
@@ -499,6 +519,21 @@ It is expected to have a modified version of the current package in the specifie
   }
 }
 ```
+
+The directory can be outside the package if it is inside the workspace. For example, a package in `packages/foo` can publish from a shared output directory at the workspace root:
+
+```json title="packages/foo/package.json"
+{
+  "name": "foo",
+  "version": "1.0.0",
+  "publishConfig": {
+    "directory": "../../dist/packages/foo",
+    "linkDirectory": false
+  }
+}
+```
+
+An absolute path, or a path that leads outside the workspace, fails with `ERR_PNPM_INVALID_PUBLISH_DIRECTORY`. Outside a workspace, the directory must be inside the package.
 
 ### publishConfig.linkDirectory
 

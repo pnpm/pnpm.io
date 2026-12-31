@@ -58,6 +58,8 @@ container may run on. A fractional quota is rounded down, to at least 1.
 
 A value of `0` or less means the number of available CPU cores minus its absolute value, and at least `1`. The matching setting is `workspaceConcurrency`.
 
+On Unix, a task of a run that allows tasks to overlap cannot rely on reading the terminal. For a task that reads the terminal, such as one that prompts, use `--workspace-concurrency=1` without `--parallel`.
+
 ### --[no-]bail
 
 * Default: **true**
@@ -71,7 +73,7 @@ with every process they started.
 `--no-bail` is accepted only by `run`, `exec`, `test`, `start`, `stop`, `rebuild`, `install-test`, and the `pnpm <script>` shorthand. Other commands reject it.
 
 With `--no-bail`, tasks that depend on a failed task are skipped and independent tasks keep running.
-This config does not affect the exit code: if any task fails, the command exits with a non-zero code.
+If any task fails, the command exits with a non-zero code. When `bail` is on, `pnpm run` exits with the exit code of the script that failed first. With `--no-bail`, it exits with the highest exit code of the scripts that failed.
 See [`--no-bail`](../workspace-task-orchestration.md#--no-bail).
 
 Example (run tests in every package, continue if tests fail in one of them):
