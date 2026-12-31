@@ -10,3 +10,15 @@ body {
     display: none;
   }
 }
+
+.developer-link {
+  text-align: center;
+  margin: 0;
+  padding: 1.5rem;
+}
+
+.developer-link a {
+  color: var(--colors-text-secondary);
+  text-decoration-color: var(--colors-primary-default);
+  text-underline-offset: .25em;
+}

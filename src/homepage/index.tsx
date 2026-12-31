@@ -34,15 +34,18 @@ export function Homepage ({ messages = {}, basePath = '', ...props }: HomepagePr
   const t = (text: string) => messages[text] || text
   const starsCount = useGithubStarsCount()
   return (
-    <PackageHomepage
-      hero={hero(t, basePath, starsCount)}
-      features={features(t, basePath)}
-      sponsors={sponsors(t)}
-      testimonials={testimonials}
-      ossProjects={ossProjects(t)}
-      {...props}
-      messages={messages}
-      basePath={basePath}
-    />
+    <>
+      <PackageHomepage
+        hero={hero(t, basePath, starsCount)}
+        features={features(t, basePath)}
+        sponsors={sponsors(t)}
+        testimonials={testimonials}
+        ossProjects={ossProjects(t)}
+        {...props}
+        messages={messages}
+        basePath={basePath}
+      />
+      {!basePath && <p className="developer-link"><a href="/developers">Developer portal and documentation API</a></p>}
+    </>
   )
 }

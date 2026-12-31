@@ -1,7 +1,7 @@
 name: Deploy
 
 # The site is built here rather than by Vercel's git integration, and only the
-# finished static files are handed to Vercel (`vercel deploy --prebuilt`). The
+# static files and bundled API function are handed to Vercel. The
 # build job never sees the Vercel credentials, and the deploy job never runs the
 # build.
 
@@ -85,7 +85,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: site
-          path: build
+          path: |
+            build
+            api/index.mjs
+          # Keep the MCP manifest under build/.well-known/.
+          include-hidden-files: true
           retention-days: 1
           # The files are already minified; compressing them again costs more
           # time than it saves on the transfer.
@@ -103,6 +107,8 @@ jobs:
         with:
           name: site
           path: .site-artifacts
+      - name: Stage the prebuilt function for Vercel
+        run: mv .site-artifacts/api/index.mjs api/
       - name: Deploy to Vercel
         # `vercel build` doesn't rebuild the site: vercel.json points its build
         # command at scripts/assemble-site.mjs, which just moves the artifact

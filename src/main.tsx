@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
+import { BrowserRouter, Route, Switch } from 'react-router-dom'
 import { PnpmTheme, useThemeController } from '@pnpm/design.pnpm-theme'
 import { PnpmWebsite } from '@pnpm/website.pnpm-website'
+import { Developers } from './developers'
+import { registerDocsTools } from './webmcp.mjs'
 import './main.css'
 
 // The key Docusaurus kept the color mode under, so that returning visitors keep theirs.
@@ -38,7 +40,12 @@ createRoot(document.getElementById('root')!).render(
   <BrowserRouter>
     <PnpmTheme initialTheme={initialTheme()}>
       <RememberTheme />
-      <PnpmWebsite />
+      <Switch>
+        <Route exact path="/developers" component={Developers} />
+        <Route component={PnpmWebsite} />
+      </Switch>
     </PnpmTheme>
   </BrowserRouter>
 )
+
+registerDocsTools()
