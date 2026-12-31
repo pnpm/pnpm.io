@@ -34,10 +34,12 @@ describe('standalone API bundle', () => {
 })
 
 function testApi (loadHandler) {
+  let handler
   let server
   let base
   before(async () => {
-    server = createServer(await loadHandler())
+    handler = await loadHandler()
+    server = createServer(handler)
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     base = `http://127.0.0.1:${server.address().port}`
@@ -86,31 +88,46 @@ function testApi (loadHandler) {
     assert.equal((await fetch(base + '/mcp', { method: 'POST', headers: { Origin: 'https://example.org' } })).status, 403)
   })
 
-  test('MCP returns the same JSON-RPC errors for streamed and pre-parsed bodies', async () => {
+  test('MCP enforces the same byte limit for streamed and pre-parsed bodies', async (t) => {
+    // Vercel buffers the incoming stream, exposes a lazy JSON getter and
+    // replays the original bytes via read() after the stream has ended.
+    let reads = 0
+    const buffered = createServer(async (req, res) => {
+      const chunks = []
+      for await (const chunk of req) chunks.push(chunk)
+      const raw = Buffer.concat(chunks)
+      req.read = () => raw
+      Object.defineProperty(req, 'body', {
+        get () {
+          reads++
+          return JSON.parse(raw.toString())
+        },
+      })
+      await handler(req, res)
+    })
+    t.after(() => buffered.close())
+    buffered.listen(0, '127.0.0.1')
+    await once(buffered, 'listening')
+    const bufferedBase = `http://127.0.0.1:${buffered.address().port}`
+
     const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }
     const ping = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' })
+    // Compact numeric literals expand past the byte limit when re-serialized.
+    const compact = `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"_meta":{"numbers":[${Array(3200).fill('1e20').join(',')}]}}}`
     const limit = 64 * 1024
     for (const [body, status, code, chunked] of [
       ['{', 400, -32700],
       [ping.padEnd(limit + 1), 413, -32000],
       [JSON.stringify({ text: 'é'.repeat(limit / 2) }), 413, -32000, true],
       [ping.padEnd(limit), 200],
+      [ping.padEnd(limit + 1), 413, -32000, true],
+      [compact, 200],
+      [compact, 200, undefined, true],
     ]) {
-      for (const parsed of [false, true]) {
-        let reads = 0
-        if (parsed) {
-          server.prependOnceListener('request', req => {
-            // Simulate Vercel's lazy JSON parser.
-            Object.defineProperty(req, 'body', {
-              get () {
-                reads++
-                return JSON.parse(body)
-              },
-            })
-          })
-        }
+      for (const origin of [base, bufferedBase]) {
+        reads = 0
         // A chunked request has no Content-Length. Count UTF-8 bytes in that case.
-        const response = await fetch(base + '/mcp', {
+        const response = await fetch(origin + '/mcp', {
           method: 'POST', headers, signal: AbortSignal.timeout(5000),
           body: chunked ? Readable.from([body]) : body, duplex: 'half',
         })
@@ -119,7 +136,7 @@ function testApi (loadHandler) {
         assert.equal(result.jsonrpc, '2.0')
         assert.equal(result.id, code ? null : 1)
         assert.equal(result.error?.code, code)
-        if (parsed) assert.equal(reads, 1)
+        if (origin === bufferedBase) assert.equal(reads, 1)
       }
     }
   })

@@ -82,10 +82,7 @@ async function handleMcp (req, res, operations) {
   let tooLarge
   try {
     body = req.body
-    tooLarge = body !== undefined && (
-      Number(req.headers['content-length']) > MAX_MCP_BODY_BYTES ||
-      Buffer.byteLength(JSON.stringify(body)) > MAX_MCP_BODY_BYTES
-    )
+    tooLarge = body !== undefined && await exceedsBodyLimit(req)
   } catch {
     return json(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error: Invalid JSON' } })
   }
@@ -119,4 +116,23 @@ async function handleMcp (req, res, operations) {
   res.once('close', () => server.close())
   await server.connect(transport)
   await transport.handleRequest(req, res, body)
+}
+
+// JSON serialization changes the byte count of numbers, escapes and whitespace.
+async function exceedsBodyLimit (req) {
+  const length = Number(req.headers['content-length'])
+  if (Number.isSafeInteger(length) && length >= 0) return length > MAX_MCP_BODY_BYTES
+  // Vercel buffers the request before invoking the handler. Its read()
+  // replays the original bytes even though the incoming stream has ended.
+  if (req.readableEnded) {
+    const raw = req.rawBody ?? req.read()
+    if (raw == null) throw new Error('Request body unavailable')
+    return Buffer.byteLength(raw) > MAX_MCP_BODY_BYTES
+  }
+  let bytes = 0
+  for await (const chunk of req) {
+    bytes += Buffer.byteLength(chunk)
+    if (bytes > MAX_MCP_BODY_BYTES) return true
+  }
+  return false
 }
