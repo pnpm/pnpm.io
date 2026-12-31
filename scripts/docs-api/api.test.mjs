@@ -4,7 +4,8 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { after, before, describe, test } from 'node:test'
+import { Readable } from 'node:stream'
+import { after, before, beforeEach, describe, test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -15,22 +16,22 @@ import { buildDocsApi } from './build.mjs'
 import sourceHandler from './index.mjs'
 
 describe('source API', () => testApi(() => sourceHandler))
-describe('standalone API bundle', () => testApi(loadBundle))
-
-async function loadBundle () {
-  // Only the generated function is deployed. Isolate both module resolution
-  // and cwd so a dependency on node_modules or docs/ fails here.
+describe('standalone API bundle', () => {
+  // Keep the isolated directory active for imports and request handling.
   const cwd = process.cwd()
-  const dir = mkdtempSync(path.join(tmpdir(), 'pnpm-docs-api-'))
+  let dir
+  testApi(async () => {
+    dir = mkdtempSync(path.join(tmpdir(), 'pnpm-docs-api-'))
+    await buildDocsApi(dir)
+    process.chdir(dir)
+    return (await import(pathToFileURL('index.mjs').href)).default
+  })
+  beforeEach(() => assert.deepEqual(readdirSync('.'), ['index.mjs']))
   after(() => {
     process.chdir(cwd)
-    rmSync(dir, { recursive: true, force: true })
+    if (dir) rmSync(dir, { recursive: true, force: true })
   })
-  await buildDocsApi(dir)
-  assert.deepEqual(readdirSync(dir), ['index.mjs'])
-  process.chdir(dir)
-  return (await import(pathToFileURL('index.mjs').href)).default
-}
+})
 
 function testApi (loadHandler) {
   let server
@@ -83,6 +84,44 @@ function testApi (loadHandler) {
     }
     assert.equal((await fetch(base + '/api/docs', { method: 'POST' })).status, 405)
     assert.equal((await fetch(base + '/mcp', { method: 'POST', headers: { Origin: 'https://example.org' } })).status, 403)
+  })
+
+  test('MCP returns the same JSON-RPC errors for streamed and pre-parsed bodies', async () => {
+    const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }
+    const ping = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' })
+    const limit = 64 * 1024
+    for (const [body, status, code, chunked] of [
+      ['{', 400, -32700],
+      [ping.padEnd(limit + 1), 413, -32000],
+      [JSON.stringify({ text: 'é'.repeat(limit / 2) }), 413, -32000, true],
+      [ping.padEnd(limit), 200],
+    ]) {
+      for (const parsed of [false, true]) {
+        let reads = 0
+        if (parsed) {
+          server.prependOnceListener('request', req => {
+            // Simulate Vercel's lazy JSON parser.
+            Object.defineProperty(req, 'body', {
+              get () {
+                reads++
+                return JSON.parse(body)
+              },
+            })
+          })
+        }
+        // A chunked request has no Content-Length. Count UTF-8 bytes in that case.
+        const response = await fetch(base + '/mcp', {
+          method: 'POST', headers, signal: AbortSignal.timeout(5000),
+          body: chunked ? Readable.from([body]) : body, duplex: 'half',
+        })
+        assert.equal(response.status, status)
+        const result = await response.json()
+        assert.equal(result.jsonrpc, '2.0')
+        assert.equal(result.id, code ? null : 1)
+        assert.equal(result.error?.code, code)
+        if (parsed) assert.equal(reads, 1)
+      }
+    }
   })
 
   test('the advertised Streamable HTTP server exposes the OpenAPI operations', async (t) => {

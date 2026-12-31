@@ -3,6 +3,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { z } from 'zod'
 import { docsTools, maxInputLength } from '../../src/docs-tools.mjs'
 
+const MAX_MCP_BODY_BYTES = 64 * 1024
 const input = z.string().max(maxInputLength).trim().min(1)
 
 export function createHandler (pages) {
@@ -75,6 +76,25 @@ async function handleMcp (req, res, operations) {
     res.setHeader('Allow', 'POST')
     return json(res, 405, { error: 'Use Streamable HTTP POST.' })
   }
+  // Vercel parses JSON lazily. The SDK only enforces its byte limit when
+  // it reads the stream itself, so also check bodies supplied by the host.
+  let body
+  let tooLarge
+  try {
+    body = req.body
+    tooLarge = body !== undefined && (
+      Number(req.headers['content-length']) > MAX_MCP_BODY_BYTES ||
+      Buffer.byteLength(JSON.stringify(body)) > MAX_MCP_BODY_BYTES
+    )
+  } catch {
+    return json(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error: Invalid JSON' } })
+  }
+  if (tooLarge) {
+    return json(res, 413, {
+      jsonrpc: '2.0', id: null,
+      error: { code: -32000, message: `Payload Too Large: Request body must not exceed ${MAX_MCP_BODY_BYTES} bytes` },
+    })
+  }
   const server = new McpServer({
     name: 'pnpm-docs', version: '1.0.0', websiteUrl: 'https://pnpm.io/developers',
   }, {
@@ -94,9 +114,9 @@ async function handleMcp (req, res, operations) {
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
-    maxRequestBodySize: 64 * 1024,
+    maxRequestBodySize: MAX_MCP_BODY_BYTES,
   })
   res.once('close', () => server.close())
   await server.connect(transport)
-  await transport.handleRequest(req, res, req.body)
+  await transport.handleRequest(req, res, body)
 }
