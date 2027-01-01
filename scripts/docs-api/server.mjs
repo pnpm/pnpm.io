@@ -43,11 +43,15 @@ export function createHandler (pages) {
     if (pathname === '/mcp' || pathname === '/api/mcp') return handleMcp(req, res, operations)
 
     res.setHeader('Access-Control-Allow-Origin', '*')
+    res.setHeader('Link', '</openapi.json>; rel="service-desc", </developers>; rel="service-doc", </.well-known/api-catalog>; rel="api-catalog"')
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.setHeader('Allow', 'GET, HEAD')
       return json(res, 405, { error: 'Use GET.' })
     }
-    const tool = docsTools.find(tool => tool.path === (pathname === '/api' ? '/api/docs' : pathname))
+    // Keep the original /api endpoints working for existing clients.
+    const path = pathname.replace(/^\/api(?:\/v1)?\/?$/, '/api/v1/docs')
+      .replace(/^\/api\/(doc|docs)$/, '/api/v1/$1')
+    const tool = docsTools.find(tool => tool.path === path)
     if (!tool) return json(res, 404, { error: 'Unknown endpoint.' })
     const values = searchParams.getAll(tool.parameter)
     if (!values.length && tool.parameter === 'q') return json(res, 200, search())
@@ -93,7 +97,7 @@ async function handleMcp (req, res, operations) {
     })
   }
   const server = new McpServer({
-    name: 'pnpm-docs', version: '1.0.0', websiteUrl: 'https://pnpm.io/developers',
+    name: 'pnpm-docs', version: '1.0.0', websiteUrl: 'https://pnpm.io/developers/mcp',
   }, {
     instructions: 'Search for a pnpm command or setting, then pass a result ID to get_pnpm_doc. Use the returned URL to cite the page.',
   })

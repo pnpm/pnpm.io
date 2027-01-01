@@ -1,0 +1,8 @@
+{
+  "linkset": [{
+    "anchor": "https://pnpm.io/api/v1",
+    "service-desc": [{ "href": "https://pnpm.io/openapi.json", "type": "application/vnd.oai.openapi+json" }],
+    "service-doc": [{ "href": "https://pnpm.io/developers", "type": "text/html" }],
+    "item": [{ "href": "https://pnpm.io/api/v1/docs", "type": "application/json" }]
+  }]
+}

@@ -41,10 +41,21 @@ CROWDIN_PERSONAL_TOKEN=<token> pnpm download-translations
 Open `/developers` for the interactive sandbox and `/openapi.json` for the REST
 contract. Both `pnpm dev` and `pnpm preview` serve the read-only API without keys.
 
-- `GET /api/docs` lists the current English pages. Add `?q=frozen-lockfile` to search.
-- `GET /api/doc?id=cli/install` returns the page, including its Markdown.
-- `/mcp` serves MCP over stateless Streamable HTTP. Its manifest is at
-  `/.well-known/mcp.json`. WebMCP registers the same two tools in supported browsers.
+- `GET /api/v1/docs` lists the current English pages. Add `?q=frozen-lockfile` to search.
+- `GET /api/v1/doc?id=cli/install` returns the page, including its Markdown.
+- The base URL `/api/v1` returns the index. Existing clients can keep using
+  `/api`, `/api/docs` and `/api/doc`.
+- `/developers/mcp` explains how to connect to `/mcp` over Streamable HTTP.
+  WebMCP registers the same two tools in supported browsers.
+- `/llms.txt` links to the developer resources. `/.well-known/api-catalog` links
+  to the API and its specification. `/auth.md` explains anonymous access.
+
+Production deploys from `main` check the version in `static/.well-known/mcp.json`
+against the official MCP Registry. For a new version, the deploy job generates
+a temporary key pair, serves the public key at `/.well-known/mcp-registry-auth`
+and proves domain ownership to publish the manifest. Bump the manifest version
+when the registry entry changes. A subsequent production deploy retries any
+unpublished version.
 
 The development server reads `docs/` on the first API request. Restart it after
 editing the docs. The production build takes a fresh snapshot and bundles it

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -14,6 +14,9 @@ import manifest from '../../static/.well-known/mcp.json' with { type: 'json' }
 import { registerDocsTools } from '../../src/webmcp.mjs'
 import { buildDocsApi } from './build.mjs'
 import sourceHandler from './index.mjs'
+
+const catalog = JSON.parse(readFileSync(new URL('../../static/.well-known/api-catalog', import.meta.url), 'utf8'))
+const api = new URL(openapi.servers[0].url)
 
 describe('source API', () => testApi(() => sourceHandler))
 describe('standalone API bundle', () => {
@@ -46,6 +49,23 @@ function testApi (loadHandler) {
   })
   after(() => server?.close())
 
+  test('the API catalog and OpenAPI server lead to a public JSON index', async () => {
+    const [service] = catalog.linkset
+    assert.equal(service.anchor, api.href)
+    assert.equal(service['service-desc'][0].href, api.origin + '/openapi.json')
+    assert.equal(service['service-doc'][0].href, openapi.externalDocs.url)
+    assert.deepEqual(openapi.security, [])
+    const response = await fetch(base + api.pathname)
+    assert.equal(response.status, 200)
+    assert.match(response.headers.get('content-type'), /application\/json/)
+    assert.match(response.headers.get('link'), /<\/openapi.json>; rel="service-desc"/)
+    const index = await response.json()
+    assert.ok(index.results.length > 0)
+    const item = new URL(service.item[0].href)
+    assert.equal(item.href, api.href + '/docs')
+    assert.deepEqual(await (await fetch(base + item.pathname)).json(), index)
+  })
+
   test('search prioritizes exact commands and returns IDs usable by the page endpoint', async () => {
     const { results } = await (await fetch(base + '/api/docs?q=PNPM+INSTALL')).json()
     assert.equal(results[0].id, 'cli/install')
@@ -64,10 +84,12 @@ function testApi (loadHandler) {
 
   test('Vercel rewrite destinations serve the same endpoints as the public paths', async () => {
     for (const [route, query] of [['docs', 'q=install'], ['doc', 'id=cli/install']]) {
-      const expected = await fetch(`${base}/api/${route}?${query}`)
+      const expected = await (await fetch(`${base}/api/${route}?${query}`)).json()
+      const versioned = await fetch(`${base}${api.pathname}/${route}?${query}`)
+      assert.deepEqual(await versioned.json(), expected)
       const rewritten = await fetch(`${base}/api/index?route=${route}&${query}`)
       assert.equal(rewritten.status, 200)
-      assert.deepEqual(await rewritten.json(), await expected.json())
+      assert.deepEqual(await rewritten.json(), expected)
     }
     const mcp = await fetch(base + '/api/index?route=mcp')
     assert.equal(mcp.status, 405)
@@ -156,7 +178,7 @@ function testApi (loadHandler) {
       assert.deepEqual(tool.inputSchema.required, [name])
       const args = { [name]: example }
       const result = await client.callTool({ name: tool.name, arguments: args })
-      const response = await fetch(base + path + '?' + new URLSearchParams(args))
+      const response = await fetch(base + api.pathname + path + '?' + new URLSearchParams(args))
       assert.equal(response.status, 200)
       assert.deepEqual(JSON.parse(result.content[0].text), await response.json())
     }
@@ -176,16 +198,25 @@ function testApi (loadHandler) {
       delete navigator.modelContext
     })
     const request = fetch
-    t.mock.method(globalThis, 'fetch', path => request(base + path))
+    const calls = t.mock.method(globalThis, 'fetch', path => request(base + path))
     registerDocsTools()
     assert.equal(fallback.length, 0)
     assert.deepEqual(tools.map(tool => tool.name), ['search_pnpm_docs', 'get_pnpm_doc'])
     const { results } = await tools[0].execute({ q: 'pnpm install' })
     const page = await tools[1].execute({ id: results[0].id })
     assert.equal(page.id, 'cli/install')
+    assert.deepEqual(calls.mock.calls.map(call => call.arguments[0].split('?')[0]),
+      Object.keys(openapi.paths).map(path => api.pathname + path))
     await assert.rejects(tools[1].execute({ id: 'cli/install&x=y' }), /Unknown page/)
     delete document.modelContext
+    const manager = []
+    window.toolManager = { registerTool: tool => manager.push(tool) }
     registerDocsTools()
-    assert.equal(fallback.length, 2)
+    assert.equal(fallback.length, 0)
+    delete window.toolManager
+    registerDocsTools()
+    const metadata = ({ name, description, inputSchema, annotations }) => ({ name, description, inputSchema, annotations })
+    assert.deepEqual(manager.map(metadata), tools.map(metadata))
+    assert.deepEqual(fallback.map(metadata), tools.map(metadata))
   })
 }
