@@ -47,6 +47,10 @@ contract. Both `pnpm dev` and `pnpm preview` serve the read-only API without key
   `/api`, `/api/docs` and `/api/doc`.
 - `/developers/mcp` explains how to connect to `/mcp` over Streamable HTTP.
   WebMCP registers the same two tools in supported browsers.
+- `/.well-known/agent-card.json` describes the A2A 1.0 JSON-RPC endpoint at
+  `/api/a2a`. Send a single text message such as `pnpm install` to search or
+  `read cli/install` to retrieve a page. Each lookup returns a single JSON
+  data part and keeps no conversation or task state between requests.
 - `/llms.txt` links to the developer resources. `/.well-known/api-catalog` links
   to the API and its specification. `/auth.md` explains anonymous access.
 

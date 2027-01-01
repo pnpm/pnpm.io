@@ -2,6 +2,18 @@
 
 > pnpm is a package manager for JavaScript projects and workspaces. These resources cover the current English documentation.
 
+## When to use pnpm
+
+Use pnpm to install dependencies, run scripts or manage packages across a JavaScript workspace. It is a good fit when several projects share dependencies and disk space matters.
+
+## When to use this documentation
+
+Use these tools to check a pnpm command, resolve an installation error, choose a workspace filter or verify a lockfile setting. For example, look up `frozen-lockfile` before changing a CI install step.
+
+1. Check the project's pnpm version. Use the site’s version selector for pnpm 10–13. For pnpm 2–9, open the matching folder in the [documentation archive](https://github.com/pnpm/pnpm.io/tree/main/versioned_docs_archived). Older site URLs can redirect to the current docs.
+2. For current docs, call `search_pnpm_docs` with `{"q":"frozen-lockfile"}`. Pass a result ID to `get_pnpm_doc` with `{"id":"cli/install"}`. Without MCP, use the REST endpoints below.
+3. Check the returned version and cite the page URL. The tools only retrieve documentation. Use the local CLI for commands and the configured registry for package metadata.
+
 ## Developer resources
 
 - [pnpm API documentation](https://pnpm.io/developers): REST quickstart and interactive sandbox.
@@ -10,6 +22,7 @@
 - [Read a page](https://pnpm.io/api/v1/doc?id=cli/install): Fetch Markdown by page ID.
 - [pnpm MCP server](https://pnpm.io/developers/mcp): Connect to https://pnpm.io/mcp using Streamable HTTP.
 - [MCP manifest](https://pnpm.io/.well-known/mcp.json): Remote server details.
+- [A2A agent card](https://pnpm.io/.well-known/agent-card.json): Send a search phrase or `read cli/install` using A2A 1.0 over JSON-RPC.
 - [Agent access](https://pnpm.io/auth.md): Read-only access without credentials.
 - [pnpm on GitHub](https://github.com/pnpm): Official repositories.
 
@@ -19,3 +32,9 @@
 - [pnpm CLI](https://pnpm.io/pnpm-cli)
 - [pnpm install](https://pnpm.io/cli/install)
 - [Workspace settings](https://pnpm.io/settings)
+
+## Project
+
+- [About pnpm](https://pnpm.io/about)
+- [Contact and support](https://pnpm.io/contact)
+- [Website privacy](https://pnpm.io/privacy)

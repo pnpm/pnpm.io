@@ -1,4 +1,5 @@
 import { pathToFileURL } from 'node:url'
+import { sitePages } from '../../src/site-pages.mjs'
 
 // Use the source handler for development and the exact Vercel bundle in preview.
 function middleware (load) {
@@ -28,7 +29,7 @@ export function docsApiPlugin () {
       // Vite otherwise serves the homepage shell for the extensionless URL.
       server.middlewares.use((req, res, next) => {
         const path = req.url.split('?')[0]
-        if (path === '/developers' || path === '/developers/mcp') req.url = `${path}/index.html`
+        if (Object.hasOwn(sitePages, path)) req.url = `${path}/index.html`
         next()
       })
       server.middlewares.use(middleware(() => import(pathToFileURL('api/index.mjs').href)))

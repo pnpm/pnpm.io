@@ -1,0 +1,30 @@
+{
+  "name": "pnpm documentation lookup",
+  "description": "Search the current English pnpm documentation or read a page by ID. This read-only agent returns documentation directly and never runs commands.",
+  "supportedInterfaces": [
+    { "url": "https://pnpm.io/api/a2a", "protocolBinding": "JSONRPC", "protocolVersion": "1.0" }
+  ],
+  "version": "1.0.0",
+  "provider": { "organization": "pnpm", "url": "https://pnpm.io/" },
+  "documentationUrl": "https://pnpm.io/developers#a2a",
+  "iconUrl": "https://pnpm.io/img/logos/pnpm-standard-no-text.png",
+  "capabilities": { "streaming": false, "pushNotifications": false },
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["application/json"],
+  "skills": [
+    {
+      "id": "search_pnpm_docs",
+      "name": "Search pnpm documentation",
+      "description": "Send a command, setting or phrase of up to 128 characters. Returns up to 10 page IDs, titles, versions and URLs.",
+      "tags": ["pnpm", "search", "documentation"],
+      "examples": ["pnpm install", "frozen-lockfile"]
+    },
+    {
+      "id": "get_pnpm_doc",
+      "name": "Read a pnpm documentation page",
+      "description": "Send read followed by a space and a page ID from search to get the Markdown and source URL.",
+      "tags": ["pnpm", "markdown", "documentation"],
+      "examples": ["read cli/install", "read workspaces"]
+    }
+  ]
+}

@@ -36,6 +36,7 @@
     }
   },
   "devDependencies": {
+    "@a2a-js/sdk": "1.3.0",
     "@crowdin/cli": "4.14.2",
     "@modelcontextprotocol/sdk": "1.32.3",
     "@pnpm/website.sections.install-guide": "0.7.0",

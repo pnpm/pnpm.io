@@ -1,0 +1,34 @@
+[
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "@id": "https://pnpm.io/#software",
+    "name": "pnpm",
+    "url": "https://pnpm.io/",
+    "description": "pnpm is an open-source package manager for JavaScript projects. It shares dependency files across projects to save disk space and manages multiple packages in a workspace.",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": ["Linux", "macOS", "Windows", "FreeBSD", "NetBSD", "Android"],
+    "installUrl": "https://pnpm.io/installation",
+    "softwareHelp": { "@type": "WebPage", "url": "https://pnpm.io/pnpm-cli" },
+    "license": "https://github.com/pnpm/pnpm/blob/main/LICENSE",
+    "isAccessibleForFree": true,
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "publisher": { "@id": "https://pnpm.io/#organization" },
+    "sameAs": ["https://github.com/pnpm/pnpm", "https://www.npmjs.com/package/pnpm"]
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    "@id": "https://pnpm.io/#organization",
+    "name": "pnpm",
+    "url": "https://pnpm.io/",
+    "description": "The open-source project that develops the pnpm package manager and maintains its documentation.",
+    "logo": "https://pnpm.io/img/logos/pnpm-standard-no-text.png",
+    "sameAs": ["https://github.com/pnpm"],
+    "contactPoint": {
+      "@type": "ContactPoint",
+      "contactType": "technical support",
+      "url": "https://pnpm.io/contact"
+    }
+  }
+]
