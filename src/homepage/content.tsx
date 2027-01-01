@@ -157,7 +157,7 @@ export const testimonials = {
       quote: `@pnpmjs is a strong option for protecting against supply chain attacks, and the DX is excellent too they removed postinstall scripts a while back, cutting one big attack path now they’ve introduced minimumReleaseAge which lets you hold off on new versions for a day or more`,
       authorName: 'Feross',
       authorHandle: '@feross',
-      avatarSrc: 'https://pbs.twimg.com/profile_images/1499215593089556483/VtxQLy6L_400x400.jpg',
+      avatarSrc: 'https://github.com/feross.png?size=96',
       platformIcon: <XIcon />,
     },
     {
@@ -165,7 +165,6 @@ export const testimonials = {
       quote: 'Its not even been a day but I suddenly feel that @pnpmjs has improved my overall dev experience 🤯',
       authorName: 'Sayantan Ghosh',
       authorHandle: '@sayantan__ghosh',
-      avatarSrc: 'https://pbs.twimg.com/profile_images/1952025282560569345/aNNNtaXm_400x400.jpg',
       platformIcon: <XIcon />,
     },
     {
