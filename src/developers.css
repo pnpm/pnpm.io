@@ -85,4 +85,7 @@
     .developer-columns { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
     nav { gap: .8rem; flex-wrap: wrap; }
   }
+  @media (max-width: 460px) {
+    nav a:first-child { flex-basis: 100%; }
+  }
 }

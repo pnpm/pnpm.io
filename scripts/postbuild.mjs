@@ -88,9 +88,15 @@ async function prerenderAppPages () {
   }
   writePage('/developers', {
     locale: 'en',
-    title: 'Developer portal | pnpm documentation API',
+    title: 'pnpm API documentation | REST quickstart and sandbox',
     description: 'Search and read pnpm documentation with the public REST API, MCP and WebMCP.',
     body: render('/developers', { page: 'developers' }),
+  })
+  writePage('/developers/mcp', {
+    locale: 'en',
+    title: 'pnpm MCP server | Setup and documentation tools',
+    description: 'Connect an MCP client to pnpm.io over Streamable HTTP to search pnpm documentation and read Markdown pages.',
+    body: render('/developers/mcp', { page: 'mcp' }),
   })
   // Served by Vercel for every URL that has no file; the app shows its own
   // "Page not found" once it starts.
@@ -195,7 +201,7 @@ function describeRoute (route) {
   }
   const { locale, version, docId } = parseDocsPath(route, manifest)
   const withoutLocale = localizePath(route, manifest.defaultLocale, manifest.locales)
-  if (withoutLocale === '/' || withoutLocale === '/benchmarks' || withoutLocale === '/developers' || !docId) {
+  if (withoutLocale === '/' || withoutLocale === '/benchmarks' || withoutLocale === '/developers' || withoutLocale === '/developers/mcp' || !docId) {
     return { locale, kind: 'page', search: { language: locale, docusaurus_tag: 'default' } }
   }
   const section = manifest.sections?.find(({ name }) => name === version)

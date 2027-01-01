@@ -5,11 +5,11 @@
     "version": "1.0.0",
     "description": "Search and read the current English pnpm documentation. All operations are public and read-only."
   },
-  "servers": [{ "url": "https://pnpm.io" }],
+  "servers": [{ "url": "https://pnpm.io/api/v1" }],
   "externalDocs": { "url": "https://pnpm.io/developers" },
   "security": [],
   "paths": {
-    "/api/docs": {
+    "/docs": {
       "get": {
         "operationId": "search_pnpm_docs",
         "summary": "List pages or find up to 10 pages matching a case-insensitive phrase",
@@ -39,7 +39,7 @@
         }
       }
     },
-    "/api/doc": {
+    "/doc": {
       "get": {
         "operationId": "get_pnpm_doc",
         "summary": "Read a documentation page by ID",
@@ -47,7 +47,7 @@
           "name": "id",
           "in": "query",
           "required": true,
-          "description": "Page ID returned by /api/docs.",
+          "description": "Page ID returned by /api/v1/docs.",
           "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "\\S" },
           "example": "cli/install"
         }],

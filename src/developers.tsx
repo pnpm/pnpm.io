@@ -54,38 +54,83 @@ function Sandbox () {
   )
 }
 
+function DeveloperNav () {
+  return (
+    <nav aria-label="Developer portal">
+      <a href="/"><img src="/img/logos/pnpm-standard-no-text.svg" alt="" width="32" height="32" />pnpm</a>
+      <a href="/developers">API docs</a>
+      <a href="/developers/mcp">MCP server</a>
+      <a href="/openapi.json">OpenAPI</a>
+    </nav>
+  )
+}
+
 export function Developers () {
   return (
     <div className="developers">
-      <nav aria-label="Developer portal">
-        <a href="/"><img src="/img/logos/pnpm-standard-no-text.svg" alt="" width="32" height="32" />pnpm</a>
-        <a href="/installation">Docs</a>
-        <a href="/openapi.json">OpenAPI JSON</a>
-      </nav>
+      <DeveloperNav />
       <main>
         <header>
           <strong>Developer portal</strong>
-          <h1>pnpm documentation API</h1>
+          <h1>pnpm API documentation</h1>
           <p>Search the current English docs and read pages as Markdown. All requests are read-only and require no API key.</p>
         </header>
         <div className="developer-columns">
           <div>
             <h2>REST quickstart</h2>
-            <p>Find a command or setting. The API returns up to 10 matches with page IDs, titles, URLs and versions. Omit <code>q</code> to <a href="/api/docs">list every page</a>.</p>
-            <pre>curl 'https://pnpm.io/api/docs?q=frozen-lockfile'</pre>
+            <p>Find a command or setting. The API returns up to 10 matches with page IDs, titles, URLs and versions. Omit <code>q</code> to <a href="/api/v1/docs">list every page</a>.</p>
+            <pre>curl 'https://pnpm.io/api/v1/docs?q=frozen-lockfile'</pre>
             <p>Pass a result’s <code>id</code> to get the full page in the <code>markdown</code> field.</p>
-            <pre>curl 'https://pnpm.io/api/doc?id=cli/install'</pre>
+            <pre>curl 'https://pnpm.io/api/v1/doc?id=cli/install'</pre>
             <p>Each parameter accepts up to {maxInputLength} characters. Invalid input returns HTTP 400. An unknown page ID returns HTTP 404.</p>
             <h2>Connect an agent</h2>
-            <p>Add <code>https://pnpm.io/mcp</code> as a remote MCP server with Streamable HTTP transport. The <a href="/.well-known/mcp.json">server manifest</a> describes the connection.</p>
+            <p>Use the <a href="/developers/mcp">pnpm MCP server setup guide</a> to connect a client.</p>
             <ul>
               {docsTools.map(({ name, parameter, example }) => (
                 <li key={name}><code>{name}</code> with <code>{JSON.stringify({ [parameter]: example })}</code></li>
               ))}
             </ul>
             <p>Browsers with WebMCP support can use the same tools directly on pnpm.io.</p>
+            <p>See the <a href="/.well-known/api-catalog">API catalog</a> and <a href="/auth.md">public access guide</a> for client setup.</p>
           </div>
           <Sandbox />
+        </div>
+      </main>
+    </div>
+  )
+}
+
+export function McpGuide () {
+  return (
+    <div className="developers">
+      <DeveloperNav />
+      <main>
+        <header>
+          <strong>Developer portal</strong>
+          <h1>pnpm MCP server</h1>
+          <p>Give an agent access to the current English pnpm documentation. The server can search and read pages. It never runs CLI commands or changes your project.</p>
+        </header>
+        <div className="developer-columns">
+          <section>
+            <h2>Connect a client</h2>
+            <p>Add a remote Model Context Protocol server in your client. Choose Streamable HTTP, use the URL below and leave authentication off.</p>
+            <pre>https://pnpm.io/mcp</pre>
+            <p>Clients that accept an <code>mcpServers</code> configuration with a <code>url</code> field can use this entry.</p>
+            <pre>{JSON.stringify({ mcpServers: { pnpm: { url: 'https://pnpm.io/mcp' } } }, null, 2)}</pre>
+            <p><a href="/.well-known/mcp.json">Server manifest</a> · <a href="https://registry.modelcontextprotocol.io/v0.1/servers/io.pnpm%2Fdocs/versions/latest">Official MCP Registry</a></p>
+          </section>
+          <section>
+            <h2>Try a documentation lookup</h2>
+            <p>Ask your agent which flag prevents pnpm from updating the lockfile during installation. It can use these tools in sequence.</p>
+            {docsTools.map(({ name, description, parameter, example }) => (
+              <div key={name}>
+                <h3><code>{name}</code></h3>
+                <p>{description}</p>
+                <pre>{JSON.stringify({ [parameter]: example })}</pre>
+              </div>
+            ))}
+            <p>To inspect the JSON responses yourself, try the <a href="/developers">pnpm API sandbox</a>.</p>
+          </section>
         </div>
       </main>
     </div>

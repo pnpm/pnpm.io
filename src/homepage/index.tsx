@@ -45,7 +45,14 @@ export function Homepage ({ messages = {}, basePath = '', ...props }: HomepagePr
         messages={messages}
         basePath={basePath}
       />
-      {!basePath && <p className="developer-link"><a href="/developers">Developer portal and documentation API</a></p>}
+      {!basePath && (
+        <nav className="developer-link" aria-label="Developer resources">
+          <a href="/developers">pnpm API documentation</a>
+          <a href="/developers/mcp">pnpm MCP server</a>
+          <a href="/pnpm-cli">pnpm CLI</a>
+          <a href="https://github.com/pnpm">pnpm on GitHub</a>
+        </nav>
+      )}
     </>
   )
 }
