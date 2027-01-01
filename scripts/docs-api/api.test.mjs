@@ -7,8 +7,11 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { after, before, beforeEach, describe, test } from 'node:test'
 import { pathToFileURL } from 'node:url'
+import { AgentCard, Role, SendMessageRequest } from '@a2a-js/sdk'
+import { ClientFactory } from '@a2a-js/sdk/client'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import agentCard from '../../static/.well-known/agent-card.json' with { type: 'json' }
 import openapi from '../../static/openapi.json' with { type: 'json' }
 import manifest from '../../static/.well-known/mcp.json' with { type: 'json' }
 import { registerDocsTools } from '../../src/webmcp.mjs'
@@ -110,7 +113,58 @@ function testApi (loadHandler) {
     assert.equal((await fetch(base + '/mcp', { method: 'POST', headers: { Origin: 'https://example.org' } })).status, 403)
   })
 
-  test('MCP enforces the same byte limit for streamed and pre-parsed bodies', async (t) => {
+  test('an A2A client can search and read pages using the advertised skills', async () => {
+    const card = AgentCard.fromJSON(agentCard)
+    const [endpoint] = card.supportedInterfaces
+    assert.equal(endpoint.url, api.origin + '/api/a2a')
+    endpoint.url = base + new URL(endpoint.url).pathname
+    const client = await new ClientFactory().createFromAgentCard(card)
+    async function lookup (text) {
+      const reply = await client.sendMessage(SendMessageRequest.fromJSON({
+        message: { role: 'ROLE_USER', messageId: crypto.randomUUID(), parts: [{ text }] },
+      }))
+      assert.equal(reply.role, Role.ROLE_AGENT)
+      assert.equal(reply.parts[0].mediaType, 'application/json')
+      assert.equal(reply.parts[0].content.$case, 'data')
+      return reply.parts[0].content.value
+    }
+    const [search, read] = card.skills
+    const result = await lookup(search.examples[0])
+    assert.deepEqual(result, await (await fetch(base + '/api/docs?q=pnpm+install')).json())
+    assert.equal(read.examples[0], 'read ' + result.results[0].id)
+    assert.deepEqual(await lookup(read.examples[0]), await (await fetch(base + '/api/doc?id=cli/install')).json())
+    assert.match((await lookup('read missing')).error, /Unknown page/)
+    assert.match((await lookup('x'.repeat(129))).error, /128/)
+  })
+
+  test('A2A accepts only bounded, single text lookups through the Vercel rewrite', async () => {
+    const url = base + '/api/index?route=a2a'
+    const send = (body, headers) => fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body,
+    })
+    const request = { jsonrpc: '2.0', id: 1, method: 'SendMessage', params: {
+      message: { role: 'ROLE_USER', messageId: 'test', parts: [{ text: 'pnpm install' }] },
+    } }
+    const body = JSON.stringify(request)
+    const response = await (await send(body)).json()
+    assert.equal(response.result.message.parts[0].data.results[0].id, 'cli/install')
+    assert.equal((await fetch(url)).status, 405)
+    assert.equal((await send(body, { Origin: 'https://example.org' })).status, 403)
+    assert.equal((await send(body, { 'Content-Type': 'text/plain' })).status, 415)
+    assert.equal((await send('{')).status, 400)
+    assert.equal((await send(body.padEnd(65537))).status, 413)
+    for (const [payload, code] of [
+      [{ ...request, method: 'SendStreamingMessage' }, -32004],
+      [{ ...request, params: { ...request.params, configuration: { taskPushNotificationConfig: {} } } }, -32003],
+      [{ ...request, params: { message: { ...request.params.message, parts: [{ url: 'https://example.org' }] } } }, -32005],
+    ]) {
+      const result = await (await send(JSON.stringify(payload))).json()
+      assert.equal(result.error.code, code)
+      assert.equal(result.id, request.id)
+    }
+  })
+
+  test('MCP and A2A enforce the same byte limit for streamed and pre-parsed bodies', async (t) => {
     // Vercel buffers the incoming stream, exposes a lazy JSON getter and
     // replays the original bytes via read() after the stream has ended.
     let reads = 0
@@ -137,7 +191,12 @@ function testApi (loadHandler) {
     // Compact numeric literals expand past the byte limit when re-serialized.
     const compact = `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"_meta":{"numbers":[${Array(3200).fill('1e20').join(',')}]}}}`
     const limit = 64 * 1024
-    for (const [body, status, code, chunked] of [
+    const lookup = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'SendMessage', params: {
+      message: { role: 'ROLE_USER', messageId: 'test', parts: [{ text: 'pnpm install' }] },
+    } })
+    for (const [body, status, code, chunked, endpoint = '/mcp'] of [
+      [lookup.padEnd(limit), 200, undefined, true, '/api/a2a'],
+      [lookup.padEnd(limit + 1), 413, -32000, true, '/api/a2a'],
       ['{', 400, -32700],
       [ping.padEnd(limit + 1), 413, -32000],
       [JSON.stringify({ text: 'é'.repeat(limit / 2) }), 413, -32000, true],
@@ -149,7 +208,7 @@ function testApi (loadHandler) {
       for (const origin of [base, bufferedBase]) {
         reads = 0
         // A chunked request has no Content-Length. Count UTF-8 bytes in that case.
-        const response = await fetch(origin + '/mcp', {
+        const response = await fetch(origin + endpoint, {
           method: 'POST', headers, signal: AbortSignal.timeout(5000),
           body: chunked ? Readable.from([body]) : body, duplex: 'half',
         })

@@ -43,7 +43,7 @@
       "destination": "/api/index"
     },
     {
-      "source": "/api/:route(docs|doc|mcp)?",
+      "source": "/api/:route(docs|doc|mcp|a2a)?",
       "destination": "/api/index"
     },
     {

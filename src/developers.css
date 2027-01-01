@@ -89,3 +89,11 @@
     nav a:first-child { flex-basis: 100%; }
   }
 }
+
+.project-page {
+  max-width: 46rem;
+
+  main { padding-top: 2rem; }
+  p { font-size: 1.075rem; }
+  a { overflow-wrap: anywhere; }
+}

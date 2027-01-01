@@ -92,6 +92,9 @@ export function Developers () {
             </ul>
             <p>Browsers with WebMCP support can use the same tools directly on pnpm.io.</p>
             <p>See the <a href="/.well-known/api-catalog">API catalog</a> and <a href="/auth.md">public access guide</a> for client setup.</p>
+            <h2 id="a2a">A2A documentation lookup</h2>
+            <p>Load the <a href="/.well-known/agent-card.json">agent card</a> in an A2A 1.0 client. Send a single text part with <code>SendMessage</code> over JSON-RPC to <code>https://pnpm.io/api/a2a</code>.</p>
+            <p>Send <code>pnpm install</code> to search, then <code>read cli/install</code> to fetch a page. Each reply contains a JSON data part with the same fields as the REST response. Requests are independent and require no credentials.</p>
           </div>
           <Sandbox />
         </div>

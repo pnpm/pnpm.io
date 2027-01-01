@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Route, Switch } from 'react-router-dom'
 import { PnpmTheme, useThemeController } from '@pnpm/design.pnpm-theme'
 import { PnpmWebsite } from '@pnpm/website.pnpm-website'
-import { Developers, McpGuide } from './developers'
+import { SitePage } from './site-page'
+import { sitePages } from './site-pages.mjs'
 import { registerDocsTools } from './webmcp.mjs'
 import './main.css'
 
@@ -41,8 +42,9 @@ createRoot(document.getElementById('root')!).render(
     <PnpmTheme initialTheme={initialTheme()}>
       <RememberTheme />
       <Switch>
-        <Route exact path="/developers/mcp" component={McpGuide} />
-        <Route exact path="/developers" component={Developers} />
+        {(Object.keys(sitePages) as (keyof typeof sitePages)[]).map(path => (
+          <Route exact key={path} path={path}><SitePage path={path} /></Route>
+        ))}
         <Route component={PnpmWebsite} />
       </Switch>
     </PnpmTheme>

@@ -1,9 +1,10 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { z } from 'zod'
+import { handleA2a } from './a2a.mjs'
 import { docsTools, maxInputLength } from '../../src/docs-tools.mjs'
 
-const MAX_MCP_BODY_BYTES = 64 * 1024
+const MAX_BODY_BYTES = 64 * 1024
 const input = z.string().max(maxInputLength).trim().min(1)
 
 export function createHandler (pages) {
@@ -40,7 +41,9 @@ export function createHandler (pages) {
     const pathname = url.pathname === '/api/index'
       ? `/api/${searchParams.get('route') || 'docs'}`
       : url.pathname
-    if (pathname === '/mcp' || pathname === '/api/mcp') return handleMcp(req, res, operations)
+    if (pathname === '/mcp' || pathname === '/api/mcp' || pathname === '/api/a2a') {
+      return handleAgentRequest(req, res, operations, pathname === '/api/a2a')
+    }
 
     res.setHeader('Access-Control-Allow-Origin', '*')
     res.setHeader('Link', '</openapi.json>; rel="service-desc", </developers>; rel="service-doc", </.well-known/api-catalog>; rel="api-catalog"')
@@ -70,32 +73,36 @@ function json (res, status, value) {
   res.end(JSON.stringify(value))
 }
 
-async function handleMcp (req, res, operations) {
+async function handleAgentRequest (req, res, operations, a2a) {
   const origin = req.headers.origin
   if (origin != null && origin !== 'https://pnpm.io') {
     return json(res, 403, { error: 'Forbidden origin.' })
   }
-  // This stateless server has no unsolicited events or sessions to close.
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST')
-    return json(res, 405, { error: 'Use Streamable HTTP POST.' })
+    return json(res, 405, { error: 'Use POST.' })
   }
-  // Vercel parses JSON lazily. The SDK only enforces its byte limit when
-  // it reads the stream itself, so also check bodies supplied by the host.
-  let body
-  let tooLarge
+  if (a2a && req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    return json(res, 415, { error: 'Use application/json.' })
+  }
+  let payload
   try {
-    body = req.body
-    tooLarge = body !== undefined && await exceedsBodyLimit(req)
+    payload = await readAgentBody(req, a2a)
   } catch {
     return json(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error: Invalid JSON' } })
   }
-  if (tooLarge) {
+  if (payload === null) {
     return json(res, 413, {
       jsonrpc: '2.0', id: null,
-      error: { code: -32000, message: `Payload Too Large: Request body must not exceed ${MAX_MCP_BODY_BYTES} bytes` },
+      error: { code: -32000, message: `Payload Too Large: Request body must not exceed ${MAX_BODY_BYTES} bytes` },
     })
   }
+  const { body } = payload
+  if (a2a) return json(res, 200, await handleA2a(body, req.headers['a2a-version'], operations))
+  return handleMcp(req, res, operations, body)
+}
+
+async function handleMcp (req, res, operations, body) {
   const server = new McpServer({
     name: 'pnpm-docs', version: '1.0.0', websiteUrl: 'https://pnpm.io/developers/mcp',
   }, {
@@ -115,28 +122,38 @@ async function handleMcp (req, res, operations) {
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
-    maxRequestBodySize: MAX_MCP_BODY_BYTES,
+    maxRequestBodySize: MAX_BODY_BYTES,
   })
   res.once('close', () => server.close())
   await server.connect(transport)
   await transport.handleRequest(req, res, body)
 }
 
-// JSON serialization changes the byte count of numbers, escapes and whitespace.
-async function exceedsBodyLimit (req) {
+// Return null for oversized requests. Count the original bytes because JSON
+// serialization changes the size of numbers, escapes and whitespace.
+async function readAgentBody (req, a2a) {
+  const body = req.body
+  // The MCP transport reads and limits its own stream. A2A needs parsed JSON.
+  if (body === undefined && !a2a) return { body }
   const length = Number(req.headers['content-length'])
-  if (Number.isSafeInteger(length) && length >= 0) return length > MAX_MCP_BODY_BYTES
-  // Vercel buffers the request before invoking the handler. Its read()
-  // replays the original bytes even though the incoming stream has ended.
-  if (req.readableEnded) {
+  if (Number.isSafeInteger(length) && length >= 0) {
+    if (length > MAX_BODY_BYTES) return null
+    if (body !== undefined) return { body }
+  }
+
+  // Vercel can expose a lazy JSON getter and replay the original bytes
+  // via read() even though the incoming stream has already ended.
+  if (body !== undefined && req.readableEnded) {
     const raw = req.rawBody ?? req.read()
     if (raw == null) throw new Error('Request body unavailable')
-    return Buffer.byteLength(raw) > MAX_MCP_BODY_BYTES
+    return Buffer.byteLength(raw) > MAX_BODY_BYTES ? null : { body }
   }
+  const chunks = []
   let bytes = 0
   for await (const chunk of req) {
     bytes += Buffer.byteLength(chunk)
-    if (bytes > MAX_MCP_BODY_BYTES) return true
+    if (bytes > MAX_BODY_BYTES) return null
+    if (body === undefined) chunks.push(chunk)
   }
-  return false
+  return { body: body === undefined ? JSON.parse(Buffer.concat(chunks).toString()) : body }
 }

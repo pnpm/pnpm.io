@@ -4,8 +4,7 @@
 // and blog post as its own HTML file. This script covers the rest of what the
 // Docusaurus build used to produce:
 //
-// - HTML files for the homepage and /benchmarks of every locale, with their
-//   content rendered on the server, and a 404 page;
+// - HTML for localized homepages, benchmarks, standalone pages and a 404 page;
 // - absolute canonical and hreflang links on every page;
 // - the `docsearch:*` meta tags and the <article> element that the Algolia
 //   crawler behind the search box reads (see the Docusaurus template of the
@@ -22,6 +21,8 @@ import { fallbackBenchmarkData } from '@pnpm/website.benchmarks.benchmark-data'
 import { localizePath, parseBlogPath, parseDocsPath } from '@pnpm/website.docs.docs-model'
 import { BENCHMARK_DATA_CACHE } from './vite-benchmark-data.mjs'
 import viteConfig from '../vite.config.mjs'
+import { sitePages } from '../src/site-pages.mjs'
+import structuredData from '../src/homepage/structured-data.json' with { type: 'json' }
 
 const SITE_URL = 'https://pnpm.io'
 const OUT_DIR = path.resolve('build')
@@ -86,18 +87,9 @@ async function prerenderAppPages () {
       body: render(benchmarks, { page: 'benchmarks', data: benchmarkData }),
     })
   }
-  writePage('/developers', {
-    locale: 'en',
-    title: 'pnpm API documentation | REST quickstart and sandbox',
-    description: 'Search and read pnpm documentation with the public REST API, MCP and WebMCP.',
-    body: render('/developers', { page: 'developers' }),
-  })
-  writePage('/developers/mcp', {
-    locale: 'en',
-    title: 'pnpm MCP server | Setup and documentation tools',
-    description: 'Connect an MCP client to pnpm.io over Streamable HTTP to search pnpm documentation and read Markdown pages.',
-    body: render('/developers/mcp', { page: 'mcp' }),
-  })
+  for (const [route, metadata] of Object.entries(sitePages)) {
+    writePage(route, { locale: 'en', ...metadata, body: render(route, { page: 'site', path: route }) })
+  }
   // Served by Vercel for every URL that has no file; the app shows its own
   // "Page not found" once it starts.
   writeFileSync(path.join(OUT_DIR, '404.html'), withMeta(template, { locale: 'en', title: 'Page Not Found | pnpm' }))
@@ -162,6 +154,12 @@ function htmlFile (route) {
 function finishHead (route, html) {
   const { locale, kind, search } = describeRoute(route)
   const head = []
+  if (route === localizePath('/', locale, manifest.locales)) {
+    for (const entity of structuredData) {
+      const json = JSON.stringify(entity).replaceAll('<', '\\u003c')
+      head.push(`<script type="application/ld+json">${json}</script>`)
+    }
+  }
   head.push(`<link rel="canonical" href="${SITE_URL}${route}" />`)
   head.push(`<meta property="og:url" content="${SITE_URL}${route}" />`)
   // The docs plugin writes relative hreflang links; search engines want them absolute.
@@ -201,7 +199,7 @@ function describeRoute (route) {
   }
   const { locale, version, docId } = parseDocsPath(route, manifest)
   const withoutLocale = localizePath(route, manifest.defaultLocale, manifest.locales)
-  if (withoutLocale === '/' || withoutLocale === '/benchmarks' || withoutLocale === '/developers' || withoutLocale === '/developers/mcp' || !docId) {
+  if (withoutLocale === '/' || withoutLocale === '/benchmarks' || Object.hasOwn(sitePages, route) || !docId) {
     return { locale, kind: 'page', search: { language: locale, docusaurus_tag: 'default' } }
   }
   const section = manifest.sections?.find(({ name }) => name === version)
