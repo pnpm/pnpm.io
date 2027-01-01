@@ -132,28 +132,30 @@ async function handleMcp (req, res, operations, body) {
 // Return null for oversized requests. Count the original bytes because JSON
 // serialization changes the size of numbers, escapes and whitespace.
 async function readAgentBody (req, a2a) {
-  const body = req.body
-  // The MCP transport reads and limits its own stream. A2A needs parsed JSON.
-  if (body === undefined && !a2a) return { body }
-  const length = Number(req.headers['content-length'])
-  if (Number.isSafeInteger(length) && length >= 0) {
-    if (length > MAX_BODY_BYTES) return null
-    if (body !== undefined) return { body }
-  }
+  if (Number(req.headers['content-length']) > MAX_BODY_BYTES) return null
 
-  // Vercel can expose a lazy JSON getter and replay the original bytes
-  // via read() even though the incoming stream has already ended.
-  if (body !== undefined && req.readableEnded) {
-    const raw = req.rawBody ?? req.read()
+  // Vercel's req.body getter parses JSON. Check the original bytes before
+  // touching it, even when the platform has already consumed the stream.
+  let raw = req.rawBody
+  if (raw == null && req.readableEnded) {
+    raw = req.read()
     if (raw == null) throw new Error('Request body unavailable')
-    return Buffer.byteLength(raw) > MAX_BODY_BYTES ? null : { body }
   }
-  const chunks = []
-  let bytes = 0
-  for await (const chunk of req) {
-    bytes += Buffer.byteLength(chunk)
-    if (bytes > MAX_BODY_BYTES) return null
-    if (body === undefined) chunks.push(chunk)
+  if (raw != null) {
+    if (Buffer.byteLength(raw) > MAX_BODY_BYTES) return null
+  } else {
+    // The MCP transport reads and limits its own unbuffered stream.
+    if (!a2a && !('body' in req)) return { body: undefined }
+    const chunks = []
+    let bytes = 0
+    // Returning early must leave the connection open for the 413 response.
+    for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+      bytes += Buffer.byteLength(chunk)
+      if (bytes > MAX_BODY_BYTES) return null
+      chunks.push(chunk)
+    }
+    raw = Buffer.concat(chunks)
   }
-  return { body: body === undefined ? JSON.parse(Buffer.concat(chunks).toString()) : body }
+  const body = req.body
+  return { body: body === undefined ? JSON.parse(raw.toString()) : body }
 }

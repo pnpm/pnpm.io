@@ -10,7 +10,7 @@ Use pnpm to install dependencies, run scripts or manage packages across a JavaSc
 
 Use these tools to check a pnpm command, resolve an installation error, choose a workspace filter or verify a lockfile setting. For example, look up `frozen-lockfile` before changing a CI install step.
 
-1. Check the project's pnpm version. For an older release, use the matching version in the documentation site’s version selector.
+1. Check the project's pnpm version. Use the site’s version selector for pnpm 10–13. For pnpm 2–9, open the matching folder in the [documentation archive](https://github.com/pnpm/pnpm.io/tree/main/versioned_docs_archived). Older site URLs can redirect to the current docs.
 2. For current docs, call `search_pnpm_docs` with `{"q":"frozen-lockfile"}`. Pass a result ID to `get_pnpm_doc` with `{"id":"cli/install"}`. Without MCP, use the REST endpoints below.
 3. Check the returned version and cite the page URL. The tools only retrieve documentation. Use the local CLI for commands and the configured registry for package metadata.
 

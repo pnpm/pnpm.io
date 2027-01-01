@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
-import { createServer } from 'node:http'
+import { createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
+import { json } from 'node:stream/consumers'
 import { after, before, beforeEach, describe, test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { AgentCard, Role, SendMessageRequest } from '@a2a-js/sdk'
@@ -164,6 +165,22 @@ function testApi (loadHandler) {
     }
   })
 
+  test('A2A returns a JSON 413 while a chunked upload is still open', async (t) => {
+    let incoming
+    server.prependOnceListener('request', req => { incoming = req })
+    const upload = request(base + '/api/a2a', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(5000),
+    })
+    t.after(() => upload.destroy())
+    // Withhold the final chunk until the server has responded.
+    upload.write('{}'.padEnd(64 * 1024 + 1))
+    const [response] = await once(upload, 'response')
+    assert.equal(response.statusCode, 413)
+    assert.equal((await json(response)).error.code, -32000)
+    assert.equal(incoming.destroyed, false)
+    upload.end()
+  })
+
   test('MCP and A2A enforce the same byte limit for streamed and pre-parsed bodies', async (t) => {
     // Vercel buffers the incoming stream, exposes a lazy JSON getter and
     // replays the original bytes via read() after the stream has ended.
@@ -196,6 +213,7 @@ function testApi (loadHandler) {
     } })
     for (const [body, status, code, chunked, endpoint = '/mcp'] of [
       [lookup.padEnd(limit), 200, undefined, true, '/api/a2a'],
+      [lookup.padEnd(limit + 1), 413, -32000, false, '/api/a2a'],
       [lookup.padEnd(limit + 1), 413, -32000, true, '/api/a2a'],
       ['{', 400, -32700],
       [ping.padEnd(limit + 1), 413, -32000],
@@ -217,7 +235,7 @@ function testApi (loadHandler) {
         assert.equal(result.jsonrpc, '2.0')
         assert.equal(result.id, code ? null : 1)
         assert.equal(result.error?.code, code)
-        if (origin === bufferedBase) assert.equal(reads, 1)
+        if (origin === bufferedBase) assert.equal(reads, status === 413 ? 0 : 1)
       }
     }
   })
