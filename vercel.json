@@ -8,6 +8,17 @@
   },
   "headers": [
     {
+      "source": "/.well-known/api-catalog",
+      "headers": [
+        { "key": "Content-Type", "value": "application/linkset+json" },
+        { "key": "Access-Control-Allow-Origin", "value": "*" }
+      ]
+    },
+    {
+      "source": "/openapi.json",
+      "headers": [{ "key": "Access-Control-Allow-Origin", "value": "*" }]
+    },
+    {
       "source": "/assets/(.*)",
       "headers": [
         {
@@ -27,6 +38,18 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/api/v1/:route(docs|doc)?",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/api/:route(docs|doc|mcp|a2a)?",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/mcp",
+      "destination": "/api/index?route=mcp"
+    },
     {
       "source": "/pnpm.js",
       "destination": "https://get.pnpm.io/v5.js"

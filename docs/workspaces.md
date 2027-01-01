@@ -261,6 +261,8 @@ Injected workspace dependencies are collections of hardlinks, which don't add or
 
 This setting is a list of script names. When any of these scripts are executed in a workspace package, the injected dependencies inside `node_modules` will also be synchronized. While a listed script runs, pnpm also refreshes the injected copies as separate files, so a watcher on the injected package sees each write. This makes the setting useful with watch-mode builds.
 
+After the script succeeds, pnpm refreshes command links for injected packages that declare `bin` or `directories.bin`.
+
 ### preferWorkspacePackages
 
 * Default: **false**
@@ -282,6 +284,13 @@ If this is enabled, pnpm creates a single `pnpm-lock.yaml` file in the root of
 the workspace. This also means that all dependencies of workspace packages will
 be in a single `node_modules` (and get symlinked to their package `node_modules`
 folder for Node's module resolution).
+
+In a sparse checkout, running `pnpm add`, `pnpm update`, `pnpm remove`, or `pnpm link` on a single project
+preserves the shared lockfile entries for projects missing from disk.
+A filtered install preserves projects missing from disk and updates their registry dependencies when catalogs or overrides change.
+Check out the missing project and rerun the install if pnpm needs its original dependency range or its package name and version to apply an override.
+When you remove or replace a `"-"` override, check out all workspace projects. The lockfile does not record which manifests originally declared the deleted dependency.
+An unfiltered install in a full checkout prunes deleted projects.
 
 Advantages of this option:
 * every dependency is a singleton

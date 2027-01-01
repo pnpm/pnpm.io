@@ -37,3 +37,6 @@ i18n-sources/
 
 # Vercel CLI state, pulled during deploys
 .vercel
+
+# Self-contained Vercel function from the site build
+/api/index.mjs

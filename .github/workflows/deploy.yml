@@ -1,7 +1,7 @@
 name: Deploy
 
 # The site is built here rather than by Vercel's git integration, and only the
-# finished static files are handed to Vercel (`vercel deploy --prebuilt`). The
+# static files and bundled API function are handed to Vercel. The
 # build job never sees the Vercel credentials, and the deploy job never runs the
 # build.
 
@@ -85,7 +85,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: site
-          path: build
+          path: |
+            build
+            api/index.mjs
+          # Keep the MCP manifest under build/.well-known/.
+          include-hidden-files: true
           retention-days: 1
           # The files are already minified; compressing them again costs more
           # time than it saves on the transfer.
@@ -103,6 +107,30 @@ jobs:
         with:
           name: site
           path: .site-artifacts
+      - name: Stage the prebuilt function for Vercel
+        run: mv .site-artifacts/api/index.mjs api/
+      - name: Prepare the MCP Registry domain proof
+        id: registry
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.production)
+        # A registry outage should never prevent a documentation deployment.
+        continue-on-error: true
+        run: |
+          manifest=.site-artifacts/build/.well-known/mcp.json
+          server=$(jq -er '.name | @uri' "$manifest")
+          version=$(jq -er '.version | @uri' "$manifest")
+          registry=https://registry.modelcontextprotocol.io/v0.1
+          status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$registry/servers/$server/versions/$version")
+          case "$status" in
+            200) echo "Server version already published." ; exit 0 ;;
+            404) ;;
+            *) echo "::warning::Unexpected MCP Registry status $status" ; exit 1 ;;
+          esac
+
+          # Only the public key goes into the site. Its private key stays on this runner.
+          openssl genpkey -algorithm Ed25519 -out "$RUNNER_TEMP/registry.pem"
+          public_key=$(openssl pkey -in "$RUNNER_TEMP/registry.pem" -pubout -outform DER | tail -c 32 | base64)
+          echo "v=MCPv1; k=ed25519; p=$public_key" > .site-artifacts/build/.well-known/mcp-registry-auth
+          echo "publish=true" >> "$GITHUB_OUTPUT"
       - name: Deploy to Vercel
         # `vercel build` doesn't rebuild the site: vercel.json points its build
         # command at scripts/assemble-site.mjs, which just moves the artifact
@@ -128,3 +156,20 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+      - name: Publish the documentation server to the MCP Registry
+        if: steps.registry.outputs.publish == 'true'
+        timeout-minutes: 3
+        run: |
+          manifest="$GITHUB_WORKSPACE/build/.well-known/mcp.json"
+          curl -fsS --retry 3 https://pnpm.io/.well-known/mcp-registry-auth | cmp - build/.well-known/mcp-registry-auth
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/modelcontextprotocol/registry/releases/download/v1.8.63/mcp-publisher_linux_amd64.tar.gz -o publisher.tar.gz
+          echo "f941fe70294f400d98705b584c889d68172409eca22b392cc1e0a59eaf2ae043  publisher.tar.gz" | sha256sum -c -
+          tar xzf publisher.tar.gz mcp-publisher
+          ./mcp-publisher validate "$manifest" --offline
+          umask 077
+          trap 'rm -f registry.pem registry.hex' EXIT
+          openssl pkey -in registry.pem -outform DER | tail -c 32 | xxd -p -c 32 > registry.hex
+          ./mcp-publisher login http --domain pnpm.io --private-key-file registry.hex
+          ./mcp-publisher publish --skip-existing "$manifest"

@@ -35,7 +35,7 @@ tarball, and which platform it belongs to.
    *locally configured* public key, then checks the signed package name and
    version, source tarball integrity, owner, input key, manifest, and platform
    compatibility, and picks the most preferred compatible variant.
-4. It downloads that variant's blobs with `POST /-/pnpr/v0/artifacts/blob`, one
+4. It downloads that variant's blobs with `GET /-/pnpr/v0/artifacts/blobs/{organization}/{integrity}`, one
    request per unique SHA-512, recomputing the digest before accepting the
    bytes, and hydrates them into the store.
 5. The restored side-effects map and its signed origin are persisted in the
@@ -68,23 +68,23 @@ at all, and the handshake at `GET /-/pnpr` does not advertise them. An artifact-
 declare no registries, and enable only `artifacts`.
 
 By default artifacts live at `<cache>/shared-artifacts`. When the pnpr config
-has an [`s3:` block](storage.md), they live under the reserved
+has a [`storage.s3` block](storage.md), they live under the reserved
 `.artifacts/` namespace in that bucket instead. The S3 layout and
 conditional quota updates let several stateless pnpr replicas share one
 artifact tier.
 
 Artifacts are stored per owner, an organization the server declares under
-[`artifacts.orgs`](configuration.md#registry-resolver-and-artifact-surfaces).
+[`artifacts.owners`](configuration.md#registry-resolver-and-artifact-surfaces).
 Its `access` list decides who may restore its artifacts and its `publish` list
 who may publish them:
 
 ```yaml title="config.yaml"
 artifacts:
   enabled: true
-  orgs:
+  owners:
     acme:
-      access: [ci-builder, alice, bob]
-      publish: ci-builder
+      access: [<workload-account-id>, <account-id-1>, <account-id-2>]
+      publish: <workload-account-id>
 ```
 
 Publisher-owned artifacts are rejected until publisher discovery is defined.
@@ -177,7 +177,7 @@ export PNPM_SIDE_EFFECTS_CACHE_REMOTE_BUILDER_ID='ci/main/42'
 
 `pnpm install` then runs the lifecycle scripts as usual, captures the actual
 post-build diff, and signs it. It uploads each blob the server lacks with
-`PUT /-/pnpr/v0/artifacts/blob`, then stores the signed envelope with
+`PUT /-/pnpr/v0/artifacts/blobs/{organization}/{integrity}`, then stores the signed envelope with
 `PUT /-/pnpr/v0/artifacts`. `imageDigest`, `architectureBaseline` and `buildEnv`
 are optional provenance recorded in the signed payload. Never commit the private
 key.
@@ -229,6 +229,21 @@ pnpm:v1:darwin-<architecture>-node<major>-macos<major>.<minor>
 pnpm:v1:win32-<architecture>-node<major>-windows<major>.<minor>.<build>
 ```
 
+A project that sets
+[`sideEffectsCache.key.excludeNodeVersion`](https://pnpm.io/settings/build#sideeffectscachekeyexcludenodeversion)
+publishes and presents the same tags without the Node.js dimension:
+
+```text
+pnpm:v1:linux-<architecture>-glibc<major>.<minor>
+pnpm:v1:darwin-<architecture>-macos<major>.<minor>
+pnpm:v1:win32-<architecture>-windows<major>.<minor>.<build>
+```
+
+A tag without the Node.js dimension never matches a tag that has one. A project
+that lists variables in `sideEffectsCache.key.env` appends `;env=<hash>` to the
+input key it publishes and looks up, so a build made under other values of
+those variables is never restored.
+
 `architecture` is `x64` or `arm64`, and every numeric component is a canonical
 unsigned decimal. A consumer generates the tags for its own glibc version down
 to minor zero, most recent floor first (glibc 2.3 advertises `glibc2.3`,
@@ -237,7 +252,7 @@ set, so an artifact built against a 2.1 floor serves a 2.3 consumer.
 
 A macOS consumer advertises its product-version major and minor, and a Windows
 consumer advertises its NT kernel major, minor, and build. For both, the
-operating system, architecture, and Node.js major must match exactly, while the
+operating system, architecture, and Node.js major, or its absence, must match exactly, while the
 consumer's OS version must be at least the artifact's declared floor. The
 greatest compatible floor wins. A tagged match beats `universal`, and equal-rank
 variants are ordered by ascending signed-envelope digest.

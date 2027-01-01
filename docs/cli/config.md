@@ -10,7 +10,7 @@ Manage the configuration files.
 pnpm settings are split across two kinds of configuration files:
 
 * **Legacy and npm-compatible registry/authentication settings** live in INI
-  files: the global `rc` file, `auth.ini`, and local `.npmrc` files.
+  files: the global `auth.ini` file and local `.npmrc` files.
 * **pnpm settings** live in YAML files: the global `config.yaml` and the
   per-project `pnpm-workspace.yaml`. The global file may also hold the
   structured [`_auth`](../npmrc.md#_auth) and [`registries`](../registries.md)
@@ -18,17 +18,13 @@ pnpm settings are split across two kinds of configuration files:
 
 The local workspace configuration file is located at the root of the project and is named `pnpm-workspace.yaml`. The global YAML configuration file (`config.yaml`) is located at:
 
-* If the **$XDG_CONFIG_HOME** env variable is set, then **$XDG_CONFIG_HOME/pnpm/config.yaml**
+* If **$PNPM_CONFIG_HOME** is non-empty, then **$PNPM_CONFIG_HOME/config.yaml**
+* Otherwise, if the **$XDG_CONFIG_HOME** env variable is set, then **$XDG_CONFIG_HOME/pnpm/config.yaml**
 * On Windows: **~/AppData/Local/pnpm/config/config.yaml**
 * On macOS: **~/Library/Preferences/pnpm/config.yaml**
 * On Linux: **~/.config/pnpm/config.yaml**
 
-The global `rc` file (registry/auth settings only) is at:
-
-* If the **$XDG_CONFIG_HOME** env variable is set, then **$XDG_CONFIG_HOME/pnpm/rc**
-* On Windows: **~/AppData/Local/pnpm/config/rc**
-* On macOS: **~/Library/Preferences/pnpm/rc**
-* On Linux: **~/.config/pnpm/rc**
+The global `auth.ini` file uses the same directory. See [Auth file locations](../npmrc.md#auth-file-locations).
 
 You can also retrieve the path to your global config file by running:
 
@@ -61,13 +57,31 @@ pnpm config set --location=project --json allowBuilds '{"react": true, "react-do
 pnpm config set --location=project --json catalog '{ "react": "19" }'
 ```
 
-The `set` command does not accept a property path.
+A list setting, such as `minimumReleaseAgeExclude`, needs `--json`. pnpm refuses a plain value for it. The new list replaces the old one:
+
+```sh
+pnpm config set --location=project --json minimumReleaseAgeExclude '["webpack"]'
+```
+
+To change one field of a YAML setting and keep its sibling fields, use a dotted key:
+
+```sh
+pnpm config set -g globalPackagesConfig.virtualStoreType project
+```
+
+Dotted keys address fields as written in YAML. A flat catalog can contain a package named `mode`; use `catalogMode` to set the policy independently of the catalog layout. pnpm accepts plain numbers and booleans when the field requires them. For build permissions, plain `true` and `false` record a decision. Use `--json` to supply an explicitly typed value:
+
+```sh
+pnpm config set --location=project --json tasks.build.priority 1
+```
+
+Setting the top-level key with `--json` replaces the whole value.
 
 `pnpm config set` refuses to write a setting to a project's `pnpm-workspace.yaml` that pnpm does not read from there, such as `configDir`, `pnpmHomeDir`, `stateDir`, and the other settings that name machine-level state. Since v12.1.0, this includes `scope`, which controls the machine-wide default for `pnpm login`. The command fails with `ERR_PNPM_CONFIG_SET_NOT_A_PROJECT_SETTING`, naming where the setting belongs when it belongs somewhere. `pnpm config delete` still clears such a key from a file that already carries it.
 
 ### get &lt;key>
 
-Print the config value for the provided key. Strings, numbers, and booleans are printed as plain text, objects and arrays as JSON, and an unset key as `undefined`. With `--json`, every value is printed as JSON.
+Print the config value at the provided property path. Strings, numbers, and booleans are printed as plain text, objects and arrays as JSON, and an unset key as `undefined`. With `--json`, every value is printed as JSON.
 
 The `key` can be a simple key:
 
@@ -94,13 +108,19 @@ The syntax of the property path emulates JavaScript property paths.
 
 ### delete &lt;key>
 
-Remove the config key from the config file.
+Remove the config key from the config file. A dotted key removes one field of a YAML setting and keeps its sibling fields:
+
+```sh
+pnpm config delete -g globalPackagesConfig.virtualStoreType
+```
+
+Deleting a field that is not present succeeds and leaves the file unchanged.
 
 ### list
 
 Show all the config settings. Output is a JSON object.
 
-Auth-related settings are hidden from the output; use `pnpm config get <key>` to read them explicitly.
+`pnpm config list` masks tokens, usernames, passwords, TLS private keys, and credentials in proxy URLs. `pnpm config get` fails when asked for a protected auth setting.
 
 ## Options
 

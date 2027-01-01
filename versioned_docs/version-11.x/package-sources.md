@@ -93,6 +93,8 @@ Exotic sources are useful for development but may pose supply chain risks when u
 
 ### Remote tarball
 
+pnpm sends registry credentials for tarball downloads over HTTPS or loopback HTTP. A redirect receives credentials only within the configured registry path on the same origin.
+
 The argument must be a fetchable URL starting with "http://" or "https://".
 
 Example:
@@ -108,6 +110,8 @@ pnpm add <git remote url>
 ```
 
 Installs the package from the hosted Git provider, cloning it with Git.
+
+If the `files` list in `package.json` excludes `binding.gyp`, that file does not trigger a build during installation.
 
 You may install packages from Git by:
 
@@ -165,6 +169,8 @@ You may also install just a subdirectory from a Git-hosted monorepo using the `p
 pnpm add RexSkz/test-git-subfolder-fetch#path:/packages/simple-react-app
 ```
 
+With `path:`, pnpm checks the package in the selected subdirectory for install scripts that need [build approval](./settings/build.md#allowbuilds).
+
 #### Install from a Git repository via a full URL
 
 If you want to be more explicit or are using alternative Git hosting, you might want to spell out full Git URL:
@@ -198,6 +204,12 @@ pnpm add RexSkz/test-git-subdir-fetch.git#beta\&path:/packages/simple-react-app
 ```
 
 Installs from the `beta` branch and only the subdirectory at `/packages/simple-react-app`.
+
+pnpm also accepts npm's syntax, which separates the parameters with `::`:
+
+```sh
+pnpm add RexSkz/test-git-subdir-fetch.git#beta::path:packages/simple-react-app
+```
 
 #### How Git dependencies are resolved
 

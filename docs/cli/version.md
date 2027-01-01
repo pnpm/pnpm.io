@@ -13,7 +13,11 @@ pnpm version -r [--dry-run]
 
 `<newversion>` can be any of the bump types above or an explicit semver version (e.g. `1.2.3`). Workspaces and the `workspace:` protocol are supported, so cross-references between workspace packages are updated correctly.
 
-When run inside a git repository, `pnpm version` creates a git commit and an annotated tag for the bump. The working tree must be clean (see `--no-git-checks` below) and commits/tags can be disabled with `--no-git-tag-version` or `gitTagVersion: false` in `pnpm-workspace.yaml`. Git commits and tags are always skipped in recursive mode because multiple packages may be bumped to different versions in a single run.
+When run inside a git repository, `pnpm version` creates a git commit and an annotated tag for the bump. Commits and tags can be disabled with `--no-git-tag-version` or `gitTagVersion: false` in `pnpm-workspace.yaml`. Git commits and tags are always skipped in recursive mode because multiple packages may be bumped to different versions in a single run.
+
+A single-package bump allows unstaged edits and untracked regular files inside the package when packing excludes them. For example, with `"files": ["dist"]`, you can leave a local `notes.txt` outside `dist`. An edit to `README.md` still blocks the bump because packing always includes it.
+
+Staged changes, deletions, changes outside the package, and changes to ignore rules still block the bump. Recursive bumps require a clean working tree. The same requirement applies when version, packing, or publishing hooks can change what gets packed.
 
 ## Usage
 
@@ -35,7 +39,9 @@ pnpm version -r
 
 This assembles a release plan from the `.changeset/*.md` intent files and applies it: every package named by an intent is bumped, and so is every package that depends on it through a `workspace:` range. It then writes changelogs and records the consumed intents in `.changeset/ledger.yaml`.
 
-Private packages (`"private": true`) are bumped without checking the registry for their [first release](../versioning.md#first-releases), and their changelog is always written to the committed `CHANGELOG.md`, even when [`versioning.changelog.storage`](../settings/versioning.md#versioningchangelogstorage) is `registry`.
+When a dependency bump falls outside an explicit workspace range, pnpm updates the range in the dependent package. For example, a major bump from 1.0.0 to 2.0.0 updates `workspace:^1.0.0` to `workspace:^2.0.0`. For a compound range, pnpm keeps the existing range and adds the exact release version with `||`. Shorthand ranges such as `workspace:^` keep their spelling.
+
+Private packages (`"private": true`) are bumped without checking the registry for their [first release](../versioning.md#first-releases), and their changelog is written to the committed `CHANGELOG.md`, even when [`versioning.changelog.storage`](../settings/versioning.md#versioningchangelogstorage) is `registry`. Private packages listed in [`versioning.publishedPrivatePackages`](../settings/versioning.md#versioningpublishedprivatepackages) follow the configured storage and registry checks instead.
 
 Preview the plan without touching anything:
 
@@ -47,7 +53,7 @@ Narrow it to part of the workspace with `--filter`. The selection is expanded un
 
 The working tree must be clean unless `--dry-run` or `--no-git-checks` is passed. See [Release management](../versioning.md) for the full workflow.
 
-A bump runs the `preversion`, `version`, and `postversion` scripts of each bumped package. `--dry-run` and [`ignoreScripts`](../settings/build.md#ignorescripts) skip them.
+A bump runs the `preversion`, `version`, and `postversion` scripts of each bumped package. The version bump preserves other manifest fields edited by `preversion`. `--dry-run` and [`ignoreScripts`](../settings/build.md#ignorescripts) skip them.
 
 Outside a workspace, the bare `pnpm version -r` fails with `ERR_PNPM_WORKSPACE_ONLY`.
 
@@ -91,7 +97,7 @@ Sign the generated git tag with GPG (`git tag -s`).
 
 ### --no-git-checks
 
-Do not check whether the working tree is clean before bumping the version. Without this option, a dirty working tree fails with `ERR_PNPM_UNCLEAN_WORKING_TREE`.
+Skip the working-tree check before bumping the version. Use this option to proceed after `ERR_PNPM_UNCLEAN_WORKING_TREE`.
 
 ### --allow-same-version
 

@@ -4,7 +4,7 @@ import fs, { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSy
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { syncDocs } from './sync-docs.mjs'
+import { previewDocs, syncDocs } from './sync-docs.mjs'
 import { docsSourcePaths } from './docs-sources.mjs'
 import { copyDocsForTranslations, copyInstallGuideMessages } from './copy-docs.mjs'
 
@@ -14,9 +14,11 @@ function fixture (t) {
   const source = path.join(root, 'source')
   const site = path.join(root, 'site')
   mkdirSync(site)
-  writeFileSync(path.join(site, 'versions.json'), '["12.x","11.x","10.x"]')
+  writeFileSync(path.join(site, 'versions.json'), '["12.x","13.x","11.x","10.x"]')
   for (const [line, docsPath] of Object.entries(docsSourcePaths)) {
     const dir = path.join(source, docsPath)
+    // 12.x and 13.x share a source directory, on different release branches.
+    if (existsSync(dir)) continue
     mkdirSync(path.join(dir, 'static/img'), { recursive: true })
     writeFileSync(path.join(dir, 'index.md'), `# ${line}\n![image](/img/test.svg)\n`)
     writeFileSync(path.join(dir, 'static/img/test.svg'), '<svg/>')
@@ -83,9 +85,14 @@ test('preview imports product docs without changing older versions, blog or rele
   assert.equal(existsSync(path.join(f.site, 'docs/static')), false)
 })
 
-test('rejects mismatched versions, prereleases, unknown lines and symlinks before copying', t => {
+test('rejects mismatched versions, prereleases of stable lines, unknown lines and symlinks before copying', t => {
   const f = fixture(t)
-  for (const change of [{ line: '../blog' }, { line: '10.x' }, { line: '9.x' }, { version: '11.0.0' }, { version: '12.9.0-beta.1' }, { line: '13.x', version: '13.0.0' }, { docsCommit: 'main' }]) {
+  for (const change of [
+    { line: '../blog' }, { line: '10.x' }, { line: '9.x' }, { line: '14.x', version: '14.0.0' },
+    { version: '11.0.0' }, { version: '13.0.0-alpha.1' }, { docsCommit: 'main' },
+    { line: '11.x', version: '11.30.0-alpha.1' }, { version: '12.9.0-beta.1' },
+    { line: '13.x', version: '13.1.0-rc.0' },
+  ]) {
     assert.throws(() => syncDocs({ ...f, ...change }))
   }
   symlinkSync(path.join(f.site, 'versions.json'), path.join(f.source, 'pnpm/docs/leak.md'))
@@ -119,6 +126,24 @@ test('v11 releases update the versioned copy without changing v12', t => {
   syncDocs({ ...f, line: '11.x', version: '11.28.3' })
   assert.match(readFileSync(path.join(f.site, 'versioned_docs/version-11.x/index.md'), 'utf8'), /# 11.x/)
   assert.equal(readFileSync(path.join(f.site, 'docs/index.md'), 'utf8'), current)
+})
+
+
+test('v13 releases update the versioned 13.x copy while 12.x stays the latest', t => {
+  const f = fixture(t)
+  syncDocs(f)
+  const latest = readFileSync(path.join(f.site, 'docs/index.md'), 'utf8')
+  const alpha = { ...f, line: '13.x', version: '13.0.0-alpha.1' }
+  assert.equal(syncDocs(alpha), true)
+  assert.equal(JSON.parse(readFileSync(path.join(f.site, 'docs-sync.json')))['13.x'].version, alpha.version)
+  assert.equal(existsSync(path.join(f.site, 'versioned_sidebars/version-13.x-sidebars.json')), true)
+  assert.match(readFileSync(path.join(f.site, 'versioned_docs/version-13.x/index.md'), 'utf8'), /\/docs-assets\/13.x\/img\/test.svg/)
+  assert.equal(readFileSync(path.join(f.site, 'docs/index.md'), 'utf8'), latest)
+  assert.equal(syncDocs({ ...alpha, version: '13.0.0-rc.0' }), true)
+  assert.equal(syncDocs(alpha), false)
+  assert.equal(syncDocs({ ...alpha, version: '13.0.0' }), true)
+  assert.equal(syncDocs(alpha), false)
+  assert.equal(JSON.parse(readFileSync(path.join(f.site, 'docs-sync.json')))['13.x'].version, '13.0.0')
 })
 
 
@@ -239,4 +264,32 @@ test('staging the install guide strings fails when the package has none', t => {
   const site = installGuideSite(t, {})
   assert.throws(() => copyInstallGuideMessages(site), /has no install-guide\.json/)
   assert.equal(existsSync(path.join(site, 'i18n-sources')), false)
+})
+
+test('a preview of named lines leaves the other lines untouched', t => {
+  const f = fixture(t)
+  rmSync(path.join(f.source, 'pnpm11/docs'), { recursive: true })
+  const kept = {
+    'versioned_docs/version-11.x/index.md': 'committed 11.x page',
+    'versioned_sidebars/version-11.x-sidebars.json': '{"docs":["committed"]}',
+    'static/docs-assets/11.x/img/test.svg': '<svg id="committed"/>',
+    'docs-sync.json': '{"11.x":{"version":"11.29.0"}}',
+  }
+  for (const [file, content] of Object.entries(kept)) {
+    mkdirSync(path.dirname(path.join(f.site, file)), { recursive: true })
+    writeFileSync(path.join(f.site, file), content)
+  }
+  assert.throws(() => previewDocs({ source: f.source, site: f.site }), /ENOENT/)
+  previewDocs({ source: f.source, site: f.site, lines: ['12.x', 'pnpr'] })
+  for (const [file, content] of Object.entries(kept)) {
+    assert.equal(readFileSync(path.join(f.site, file), 'utf8'), content)
+  }
+  assert.match(readFileSync(path.join(f.site, 'docs/index.md'), 'utf8'), /^# 12.x/)
+  assert.match(readFileSync(path.join(f.site, 'pnpr-docs/index.md'), 'utf8'), /^# pnpr/)
+})
+
+test('a preview rejects an unknown line before importing any', t => {
+  const f = fixture(t)
+  assert.throws(() => previewDocs({ source: f.source, site: f.site, lines: ['12.x', '14.x'] }), /Invalid documentation line: 14.x/)
+  assert.equal(existsSync(path.join(f.site, 'docs')), false)
 })

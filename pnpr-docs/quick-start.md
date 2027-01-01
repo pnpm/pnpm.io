@@ -9,25 +9,24 @@ pnpr routes packages through declared
 [registries](configuration.md#registries-and-defaultregistry): every origin
 (a locally-hosted registry, an upstream like npmjs) is declared explicitly and
 claims the package names it serves, and a router resolves each name to exactly
-one of them. Save this as `pnpr.yaml`:
+one of them. The registries live in pnpr's database, apart from the server
+config. Save the server config as `pnpr.yaml`:
 
 ```yaml title="pnpr.yaml"
 storage: ./storage
+secret: ${PNPR_SECRET}
+```
 
-auth:
-  htpasswd:
-    file: ./htpasswd
-    # Allow one user to self-register, for the publish step below.
-    maxUsers: 1
+Save the registries as `registries.yaml`:
 
+```yaml title="registries.yaml"
 registries:
-  # Packages published to this server. The `packages:` map is this
-  # registry's namespace: only these names can live here.
+  # Packages published to this server. The `packages:` map claims the
+  # package names served here: only these names can live here.
   local:
     type: hosted
     packages:
-      '@mycompany/*':
-        publish: $authenticated
+      '@mycompany/*': {}
 
   # The public npm registry. No `packages:` map — it serves every name,
   # so it must be the last source in the router below.
@@ -51,16 +50,60 @@ registries: a `@mycompany/*` package that isn't published locally is a
 definitive 404, never a request to npmjs. This is what closes
 dependency confusion.
 
+## Create an account and grant it access
+
+Generate a secret once, store it securely, and reuse the same `PNPR_SECRET`
+value across restarts. Store the registries with
+[`pnpr registries import`](cli.md#registries), then create an account:
+
+```sh
+export PNPR_SECRET="$(openssl rand -hex 32)"
+pnpr -c ./pnpr.yaml registries import ./registries.yaml
+pnpr -c ./pnpr.yaml add-user alice
+```
+
+`add-user` prints the account's ID. A new hosted registry
+[serves nobody](configuration.md#default-grants) until a
+[grant](configuration.md#grants) covers it, so give the account access to
+`local`. Save this as `grants.yaml`, with the printed ID:
+
+```yaml title="grants.yaml"
+grants:
+  # Reading `local` and publishing to it.
+  local:
+    registries: [local]
+    subjects:
+      <account-id>: [read, publish, annotate]
+
+  # An import replaces every stored grant, so keep the one that lets
+  # everyone install public packages through npmjs.
+  npmjs:
+    registries: [npmjs]
+    subjects:
+      $all: [read, cache]
+```
+
+```sh
+pnpr -c ./pnpr.yaml grants import ./grants.yaml
+```
+
+To give several people access, grant it to a
+[team](configuration.md#teams).
+
 ## Start the server
 
 ```sh
 pnpr -c ./pnpr.yaml
 ```
 
-It listens on `127.0.0.1:7677`. Running plain `pnpr` with no config works
-too. The bundled config proxies npmjs and provides a local hosted registry at
-`/npm/~local/`, whose packages need a login. It allows no self-registration,
-so create accounts with [`pnpr add-user`](cli.md#add-user).
+It listens on `127.0.0.1:7677`. Running plain `pnpr` with no config works for a
+single ephemeral run too, using a random cache secret until `.pnpr-cache` is
+removed or `secret` is configured in `pnpr.yaml`. Without an import, the first
+start stores the
+[default registries](configuration.md#registries-in-the-database): a proxy of
+npmjs and a local hosted registry at `/npm/~local/`, which serves nobody until
+a grant covers it. The bundled config allows no self-registration, so create accounts with
+[`pnpr add-user`](cli.md#add-user).
 
 ## Point a client at it
 
@@ -79,7 +122,7 @@ at the hosted registry instead of using the router.
 
 ## Publish a package
 
-Create a user and publish:
+Log in as the account you created and publish:
 
 ```sh
 pnpm login --registry http://127.0.0.1:7677/npm/

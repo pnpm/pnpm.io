@@ -1,17 +1,22 @@
 {
   "12.x": {
-    "version": "12.18.0",
-    "releaseCommit": "0470052291b2ba369be93a9b696e0a0097722ba5",
-    "docsCommit": "0470052291b2ba369be93a9b696e0a0097722ba5"
+    "version": "12.31.0",
+    "releaseCommit": "ba4752a02a0f2d7a7f28dc3faa09b410ba2706ad",
+    "docsCommit": "ba4752a02a0f2d7a7f28dc3faa09b410ba2706ad"
   },
   "11.x": {
-    "version": "11.28.11",
-    "releaseCommit": "0470052291b2ba369be93a9b696e0a0097722ba5",
-    "docsCommit": "0470052291b2ba369be93a9b696e0a0097722ba5"
+    "version": "11.29.2",
+    "releaseCommit": "976cba63587352dbef0c3061f5de18ef18c9ae6c",
+    "docsCommit": "976cba63587352dbef0c3061f5de18ef18c9ae6c"
   },
   "pnpr": {
-    "version": "0.1.0-alpha.18",
-    "releaseCommit": "0470052291b2ba369be93a9b696e0a0097722ba5",
-    "docsCommit": "0470052291b2ba369be93a9b696e0a0097722ba5"
+    "version": "0.1.0-alpha.25",
+    "releaseCommit": "ba4752a02a0f2d7a7f28dc3faa09b410ba2706ad",
+    "docsCommit": "ba4752a02a0f2d7a7f28dc3faa09b410ba2706ad"
+  },
+  "13.x": {
+    "version": "13.0.0-alpha.1",
+    "releaseCommit": "ce09dddd2ecba17eed3c10363dbd0eff02d63cbe",
+    "docsCommit": "ce09dddd2ecba17eed3c10363dbd0eff02d63cbe"
   }
 }

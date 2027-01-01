@@ -3,11 +3,8 @@ id: ignored-builds
 title: pnpm ignored-builds
 ---
 
-Print the list of packages with blocked build scripts.
+List the builds that do not run: the denied ones and the ones awaiting approval.
 
-The command lists two groups:
+Since v12.30.0, this command is an alias of [`pnpm permissions list --capability=build --status=denied,pending`](./permissions.md#pnpm-permissions-list). It lists the packages denied in `allowBuilds` and the packages whose build scripts the last install skipped.
 
-* builds that the last install ignored automatically, read from `node_modules/.modules.yaml`. Before the first install, there is nothing to report;
-* builds denied explicitly with `false` in [`allowBuilds`](../settings/build.md#allowbuilds).
-
-Each package is printed under the key it takes in `allowBuilds`. To approve a build, use [`pnpm approve-builds`](./approve-builds.md).
+pnpm prints a `file:`, `link:`, Git, or tarball dependency with the selector to pass to [`pnpm approve-builds`](./approve-builds.md), since a bare name cannot approve it. A selector that holds credentials or a query is hidden, and pnpm shows its source without them. Approve that dependency in the interactive prompt. To approve a build, use [`pnpm approve-builds`](./approve-builds.md).

@@ -68,11 +68,14 @@ directory.
 * Default: **false**
 * Type: **Boolean**
 
-If this is enabled, pnpm will not install any package that claims to not be
-compatible with the current Node version.
+If this is enabled, installation fails when the project or a dependency
+declares an `engines.node` range that does not accept the current Node.js
+version. When it is disabled, the install continues. An incompatible project
+prints a warning, and the incompatible required dependencies are listed at the
+end of the install output.
 
-Regardless of this configuration, installation will always fail if a project
-(not a dependency) specifies an incompatible version in its `engines` field.
+Regardless of this setting, installation fails if the project's `engines.pnpm`
+does not accept the running pnpm version.
 
 Optional dependencies are exempt, because a package that pnpm may skip is not
 required to be compatible. Since v12.0.0 the exemption follows the edge rather
@@ -103,11 +106,12 @@ Overrides the `onFail` behavior of both the `packageManager` field and `devEngin
 
 A part of the configuration pnpm cannot read does not stop it from switching to the declared pnpm version, which reads the configuration itself. pnpm leaves out only what it cannot read, so it switches only when the `pmOnFail` it can read is `download`.
 
-Can be set via CLI flag, environment variable, or `pnpm-workspace.yaml`:
+Can be set via CLI flag, environment variable, the [global configuration file](../cli/config.md), or `pnpm-workspace.yaml`:
 
 ```sh
 pnpm install --pm-on-fail=ignore
 pnpm_config_pm_on_fail=ignore pnpm install
+pnpm config set --global pm-on-fail ignore
 ```
 
 ```yaml title="pnpm-workspace.yaml"
@@ -136,6 +140,8 @@ See also [`pnpm with`](../cli/with.md) for running pnpm at a specific version wi
 * Type: **exact semver version (not a range)**
 
 The Node.js version to use when checking a package's `engines` setting.
+
+It does not change the Node.js version that names the global virtual store directories or keys the side-effects cache. Those follow the Node.js runtime that pnpm installs for the project, then the `node` on `PATH`.
 
 If you want to prevent contributors of your project from adding new incompatible dependencies, use `nodeVersion` and `engineStrict` in a `pnpm-workspace.yaml` file at the root of the project:
 
@@ -179,7 +185,7 @@ Added in: v12.5.0
 * Default: **undefined**
 * Type: **Object**
 
-Configure download sources for the programs pnpm installs. Set `tools` in the [global configuration file](../cli/config.md) or as JSON in `PNPM_CONFIG_TOOLS`. Tool mirrors in `pnpm-workspace.yaml` are ignored.
+Configure download sources for the programs pnpm installs. Set `tools` in the [global configuration file](../cli/config.md) with `pnpm config set --global --json tools`, or as JSON in `PNPM_CONFIG_TOOLS`. Tool mirrors in `pnpm-workspace.yaml` are ignored.
 
 ```yaml title="config.yaml"
 tools:
@@ -193,9 +199,24 @@ tools:
     mirror: https://mirror.example.com/python-build-standalone/releases
   rust:
     mirror: https://mirror.example.com/rust
+  github:
+    mirror: https://pnpr.example.com/files/~releases
 ```
 
-`mirror` supplies the base URL for the tool's own download layout. Only `node`, `bun`, `python`, and `rust` are accepted. A Rust mirror serves the layout of `https://static.rust-lang.org`, as `RUSTUP_DIST_SERVER` does for rustup. Only Node.js supports `channels`: a channel entry overrides the mirror for that release channel, and other channels use `mirror`.
+`mirror` supplies the base URL for the tool's own download layout. Only `node`, `bun`, `python`, `rust`, and `github` are accepted. A Rust mirror serves the layout of `https://static.rust-lang.org`, as `RUSTUP_DIST_SERVER` does for rustup. Only Node.js supports `channels`: a channel entry overrides the mirror for that release channel, and other channels use `mirror`.
+
+For Node.js, `mirror` has the release channel appended to it. For example, `mirror: https://mirror.example.com/node/download` uses `https://mirror.example.com/node/download/release/` for stable releases. A `channels` entry is the complete base URL for that channel. To use a mirror whose stable releases are under `/node/`, configure `channels.release`:
+
+```yaml title="config.yaml"
+tools:
+  node:
+    channels:
+      release: https://npmmirror.com/mirrors/node/
+      rc: https://npmmirror.com/mirrors/node-rc/
+      nightly: https://npmmirror.com/mirrors/node-nightly/
+```
+
+`github.mirror` is where pnpm reads GitHub releases for [`gh-release:` and `aqua:` tools](../tools.md#tools-from-github-releases). It is a pnpr [GitHub release mirror](/pnpr/file-mirrors#github-releases). pnpm reads the API, release downloads from `https://github.com`, and the aqua registry through it. The mirror receives the credential configured for its URL. `pnpm-lock.yaml` still records each download's `https://github.com` URL, so a lockfile works with and without the mirror.
 
 `pnpm pack-app` downloads its embedded Node.js through `tools.node`. The legacy `node-mirror:<channel>` setting continues to work as a channel mirror.
 
@@ -210,7 +231,11 @@ Since v12.5.0, prefer [`tools.node`](#tools) for machine-level mirrors. `nodeDow
 
 :::
 
-Configure custom Node.js download mirrors in `pnpm-workspace.yaml`. The keys are release channels (`release`, `rc`, `nightly`, `v8-canary`, etc.) and the values are base URLs.
+Configure custom Node.js download mirrors in `pnpm-workspace.yaml`. The keys are release channels (`release`, `rc`, `nightly`, `v8-canary`, etc.) and each value is the complete base URL for its channel. For example, the `release` URL below downloads checksums from `https://npmmirror.com/mirrors/node/v<version>/SHASUMS256.txt`.
+
+The project-aware global `node` command does not automatically load workspace mirror settings. Configure its mirror in the global configuration file or the environment. See [Runtime download mirrors](../global-packages.md#runtime-download-mirrors) for workspace-directory environment overrides and failures with `pnpm: failed to prepare node@runtime:...`.
+
+When multiple mirror settings are configured, `tools.node.channels.<channel>` takes precedence over `nodeDownloadMirrors.<channel>`, which takes precedence over `tools.node.mirror`.
 
 Here is how pnpm may be configured to download Node.js from a mirror in China:
 

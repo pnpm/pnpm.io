@@ -34,15 +34,28 @@ export function Homepage ({ messages = {}, basePath = '', ...props }: HomepagePr
   const t = (text: string) => messages[text] || text
   const starsCount = useGithubStarsCount()
   return (
-    <PackageHomepage
-      hero={hero(t, basePath, starsCount)}
-      features={features(t, basePath)}
-      sponsors={sponsors(t)}
-      testimonials={testimonials}
-      ossProjects={ossProjects(t)}
-      {...props}
-      messages={messages}
-      basePath={basePath}
-    />
+    <>
+      <PackageHomepage
+        hero={hero(t, basePath, starsCount)}
+        features={features(t, basePath)}
+        sponsors={sponsors(t)}
+        testimonials={testimonials}
+        ossProjects={ossProjects(t)}
+        {...props}
+        messages={messages}
+        basePath={basePath}
+      />
+      {!basePath && (
+        <nav className="developer-link" aria-label="Project and developer resources">
+          <a href="/about">About</a>
+          <a href="/contact">Contact</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/developers">pnpm API documentation</a>
+          <a href="/developers/mcp">pnpm MCP server</a>
+          <a href="/pnpm-cli">pnpm CLI</a>
+          <a href="https://github.com/pnpm">pnpm on GitHub</a>
+        </nav>
+      )}
+    </>
   )
 }

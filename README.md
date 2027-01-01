@@ -3,10 +3,10 @@
 [![](https://developer.stackblitz.com/img/open_in_codeflow.svg)](https://stackblitz.com/~/github.com/pnpm/pnpm.io)
 
 The blog (`blog/`), website application, translations, and deployment live here.
-The v12 documentation is edited in [pnpm/docs](https://github.com/pnpm/pnpm/tree/main/pnpm/docs),
-the v11 documentation in [pnpm11/docs](https://github.com/pnpm/pnpm/tree/main/pnpm11/docs),
-and registry documentation in [pnpr/docs](https://github.com/pnpm/pnpm/tree/main/pnpr/docs).
-The `docs/`, `versioned_docs/version-11.x/`, and `pnpr-docs/` trees, their
+The v11, v12, and v13 documentation is edited in pnpm/pnpm, on the branch of
+each release line, and registry documentation in [pnpr/docs](https://github.com/pnpm/pnpm/tree/main/pnpr/docs).
+`scripts/docs-sources.mjs` maps each line to its source directory.
+The `docs/`, `versioned_docs/version-11.x/`, `versioned_docs/version-13.x/`, and `pnpr-docs/` trees, their
 sidebars, and their `static/docs-assets/` files here are generated publication copies. Do not edit
 those copies directly. V10, archived versions, and the blog are still
 edited here. "Edit this page" points to the repository that owns each page.
@@ -24,7 +24,8 @@ pnpm install
 pnpm dev
 ```
 
-`pnpm build` builds the whole site into `build/`, and `pnpm preview` serves it.
+`pnpm build` writes the static site to `build/` and bundles the API into
+`api/index.mjs`. Run `pnpm preview` to serve both locally.
 `pnpm check-urls` checks that the build still serves every URL that the site
 served when it was built with Docusaurus (see `scripts/docusaurus-urls.txt`).
 
@@ -35,6 +36,36 @@ translated, download the translations from Crowdin first:
 CROWDIN_PERSONAL_TOKEN=<token> pnpm download-translations
 ```
 
+## Documentation API
+
+Open `/developers` for the interactive sandbox and `/openapi.json` for the REST
+contract. Both `pnpm dev` and `pnpm preview` serve the read-only API without keys.
+
+- `GET /api/v1/docs` lists the current English pages. Add `?q=frozen-lockfile` to search.
+- `GET /api/v1/doc?id=cli/install` returns the page, including its Markdown.
+- The base URL `/api/v1` returns the index. Existing clients can keep using
+  `/api`, `/api/docs` and `/api/doc`.
+- `/developers/mcp` explains how to connect to `/mcp` over Streamable HTTP.
+  WebMCP registers the same two tools in supported browsers.
+- `/.well-known/agent-card.json` describes the A2A 1.0 JSON-RPC endpoint at
+  `/api/a2a`. Send a single text message such as `pnpm install` to search or
+  `read cli/install` to retrieve a page. Each lookup returns a single JSON
+  data part and keeps no conversation or task state between requests.
+- `/llms.txt` links to the developer resources. `/.well-known/api-catalog` links
+  to the API and its specification. `/auth.md` explains anonymous access.
+
+Production deploys from `main` check the version in `static/.well-known/mcp.json`
+against the official MCP Registry. For a new version, the deploy job generates
+a temporary key pair, serves the public key at `/.well-known/mcp-registry-auth`
+and proves domain ownership to publish the manifest. Bump the manifest version
+when the registry entry changes. A subsequent production deploy retries any
+unpublished version.
+
+The development server reads `docs/` on the first API request. Restart it after
+editing the docs. The production build takes a fresh snapshot and bundles it
+with the MCP SDK. Keep `api/package.json` free of dependencies so Vercel can
+package the function without installing the website in the deploy job.
+
 ## Documentation sources and versions
 
 The source repository's release sync imports only the released product/version,
@@ -43,8 +74,10 @@ the last release and source commits imported for each product. Keep it with the
 generated content when reviewing or reverting a sync.
 
 For local previews, run `node scripts/sync-docs.mjs /path/to/pnpm --preview`,
-then `pnpm build`. Preview imports replace only the v11, v12, and pnpr documentation copies without
-changing release state. The source repository also provides an explicit manual
+then `pnpm build`. Preview imports replace only the v11, v12, v13, and pnpr documentation copies without
+changing release state. List lines after `--preview`, such as `--preview 12.x pnpr`,
+to import only those. The other lines keep the copies committed here, so a
+checkout of one pnpm branch can preview the lines it holds. The source repository also provides an explicit manual
 publication from `main`; it publishes the current docs without advancing release
 state and may include documentation for unreleased changes.
 
@@ -52,8 +85,8 @@ See the [source repository's documentation guide](https://github.com/pnpm/pnpm/b
 for release retries, corrections that do not require a package release, and
 manual publication. Keep existing Crowdin paths when changing the site layout.
 The builder patch supports a separate edit URL per documentation version.
-`scripts/docs-sources.mjs` maps v11, v12, and pnpr documentation to their source
-directories beside the corresponding implementations.
+`scripts/docs-sources.mjs` maps each documentation line to its source directory
+beside the corresponding implementation.
 
 ## Adding a major documentation version
 
@@ -111,7 +144,14 @@ Crowdin uses for each of them.
 Crowdin reads the sources listed in [crowdin.yaml](crowdin.yaml).
 `pnpm crowdin-upload` uploads them, including a copy of `docs/` as the latest
 version, which is where the build looks for the translations of the latest
-docs first.
+docs first. The [Crowdin upload workflow](.github/workflows/crowdin-upload.yml)
+runs it whenever the sources change on the default branch.
+
+`pnpm write-translations` (part of `pnpm crowdin-upload`) writes the English
+strings of the navbar, footer, homepage, blog, search and docs sidebar
+categories to `i18n/en/`, with the keys and file layout Docusaurus'
+`write-translations` used. The pnpr docs, the blog posts and the release pages
+(`blog/releases/`) are not translated.
 
 ## Algolia Search
 

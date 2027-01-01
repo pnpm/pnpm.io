@@ -42,7 +42,7 @@ This works just like installing from npm, but tells pnpm to resolve the package 
 
 ### crates.io and PyPI
 
-Added in: v12.4.0 (pnpm v12 only)
+Added in: v12.4.0
 
 A `crate:` or `pypi:` prefix asks for a package of another ecosystem, once that ecosystem is enabled in `pnpm-workspace.yaml`:
 
@@ -53,22 +53,9 @@ pnpm add pypi:httpx
 
 Such a dependency is recorded in that ecosystem's own manifest and lockfile, not in `package.json` or `pnpm-lock.yaml`. See [Cargo dependencies](./cargo.md) and [Python dependencies](./python.md).
 
-### Provisioned tools
+### Tools
 
-Added in: v12.13.0 (pnpm v12 only)
-
-The `tool:` protocol asks for a tool pnpm downloads from the tool's own releases instead of from npm: Node.js, Bun, Deno, and Yarn.
-
-```sh
-pnpm add node@tool:24
-pnpm add bun@tool:1.3.0
-pnx node@tool:22 --version
-pnx yarn@tool:4 --version
-```
-
-`yarn@tool:<version>` picks Yarn from wherever that line is published, like `yarn@<version>` does.
-
-`runtime:` is an alias of `tool:` and keeps working everywhere it worked before. `pnpm-lock.yaml` still records these entries with `runtime:`, such as `node@runtime:24.6.0`, so lockfiles stay readable by earlier pnpm versions.
+The `tool:`, `aqua:`, `gh-release:`, and `crate:` protocols install runtimes and command-line tools. See [Tools](./tools.md).
 
 ### Named registries
 
@@ -121,6 +108,10 @@ Exotic sources are useful for development but may pose supply chain risks when u
 
 ### Remote tarball
 
+pnpm sends registry credentials for tarball downloads over HTTPS or loopback HTTP. An HTTPS redirect keeps the credentials only while it stays on the same origin: the same scheme, host, and port.
+
+For a remote HTTP registry, declare its HTTP URL in your global `config.yaml` or user-level `.npmrc`. This permits pnpm to send matching credentials in cleartext for package tarballs under that URL. A redirect to a path outside that URL does not receive them. If the project overrides your proxy settings, pnpm withholds those credentials.
+
 The argument must be a fetchable URL starting with "http://" or "https://".
 
 Example:
@@ -136,6 +127,8 @@ pnpm add <git remote url>
 ```
 
 Installs the package from the Git repository at the given URL. Depending on the repository, pnpm either downloads a source archive from the Git host or clones the repository with Git. See [how Git dependencies are resolved](#how-git-dependencies-are-resolved).
+
+The repository may use either Git object format. A full commit hash is 40 hexadecimal characters in a SHA-1 repository and 64 in a SHA-256 repository.
 
 You may install packages from Git by:
 
@@ -228,9 +221,15 @@ pnpm add RexSkz/test-git-subdir-fetch.git#beta\&path:/packages/simple-react-app
 
 Installs from the `beta` branch and only the subdirectory at `/packages/simple-react-app`.
 
+pnpm also accepts npm's syntax, which separates the parameters with `::`:
+
+```sh
+pnpm add RexSkz/test-git-subdir-fetch.git#beta::path:packages/simple-react-app
+```
+
 #### How Git dependencies are resolved
 
-Added in: v12.0.0 (pnpm v12 only)
+Added in: v12.0.0
 
 For repositories on GitHub, GitLab, Bitbucket, and GitHub Gist, the specifier is an **identity**, not a choice of transport. All of the following name the same dependency and resolve identically:
 
@@ -246,6 +245,8 @@ Each resolves through the host's canonical HTTPS URL, and the lockfile records o
 
 * the **host's source archive**, a plain tarball download. This is recorded only when an anonymous request for that exact archive URL succeeds, so a recorded archive URL is fetchable by construction.
 * otherwise a **`git` resolution over the canonical HTTPS URL**, which every machine that has access to the repository can fetch.
+
+A commit of a SHA-256 repository is always recorded as a `git` resolution.
 
 pnpm never records an SSH URL for these hosts. Which transport a given machine uses to reach the host is that machine's Git configuration, not a property of the project.
 
@@ -271,6 +272,6 @@ Existing lockfile entries are left untouched. The rules above apply when an entr
 
 #### How a Git dependency is built
 
-Added in: v12.0.0-rc.6 (pnpm v12 only)
+Added in: v12.0.0-rc.6
 
 A Git-hosted dependency that ships sources rather than a built package has to be prepared (its dependencies installed and its build script run) before it can be installed. pnpm prepares it with the package manager the dependency asks for. See [Preparing a git-hosted dependency](./package-managers.md#preparing-a-git-hosted-dependency).

@@ -37,14 +37,36 @@ You can specify the version of Node and pnpm that your software works on:
 }
 ```
 
-During local development, pnpm will always fail with an error message
-if its version does not match the one specified in the `engines` field.
+If the project's `engines.pnpm` does not accept the running pnpm version,
+the install fails.
 
-Unless the user has set the `engineStrict` config flag (see [settings]), this
-field is advisory only and will only produce warnings when your package is
-installed as a dependency.
+With [`engineStrict`](./settings/cli.md#enginestrict) enabled, an incompatible
+`engines.node` in the project or in a dependency fails the install. Optional
+dependencies are exempt. With it disabled, an incompatible `engines.node` in
+the project prints a warning. The required dependencies with an incompatible
+`engines.node` are listed at the end of the install output.
 
-[settings]: ./settings/cli.md#enginestrict
+In a workspace, these checks apply to every workspace project, even when
+`pnpm add` or `pnpm remove` changes only one of them. `pnpm run -r`,
+`pnpm exec -r`, `pnpm pack -r`, `pnpm publish -r`, and `pnpm version -r`
+run them too, before running anything. A project whose `os`, `cpu`, or
+`libc` excludes the current platform prints a warning.
+`pnpm version -r --dry-run` runs no scripts and skips all of these checks.
+
+A project's `engines.node` is checked against the first of these that applies:
+
+1. The [`nodeVersion`](./settings/cli.md#nodeversion) setting, when it is set.
+1. The Node.js runtime linked for the project from `dependencies` or
+   `devDependencies`. A production install does not include a runtime from
+   `devDependencies`.
+1. The root project's runtime pin.
+1. The system Node.js.
+
+When a lockfile records the linked runtime, pnpm checks its resolved version.
+Before resolution, pnpm uses the declared runtime version or the lowest
+version allowed by its range.
+
+`--no-runtime` skips the two runtime pins.
 
 ## engines.runtime
 
@@ -224,6 +246,51 @@ Whereas the `package.json` of `form` could be configured as follows:
 With these changes, we say that `button` is an "injected dependency" of `card` and `form`.  When `button` imports `react`, it will resolve to `react@16` in the context of `card`, but resolve to `react@17` in the context of `form`.
 
 Because injected dependencies produce copies of their workspace source directory, these copies must be updated somehow whenever the code is modified; otherwise, the new state will not be reflected for consumers. When building multiple projects with a command such as `pnpm --recursive run build`, this update must occur after each injected package is rebuilt but before its consumers are rebuilt. For simple use cases, it can be accomplished by invoking `pnpm install` again, perhaps using a `package.json` lifecycle script such as `"prepare": "pnpm run build"` to rebuild that one project. The [`syncInjectedDepsAfterScripts`](./workspaces.md#syncinjecteddepsafterscripts) setting refreshes the injected copies after the listed scripts run, and while they run. Third party tools such as [pnpm-sync](https://www.npmjs.com/package/pnpm-sync-lib) and [pnpm-sync-dependencies-meta-injected](https://www.npmjs.com/package/pnpm-sync-dependencies-meta-injected) also update injected dependencies, with watch mode support.
+
+### dependenciesMeta.*.optional
+
+Added in: v12.29.0
+
+If this is set to `true`, pnpm skips the dependency when it cannot be installed on the current platform, as it would skip an entry of `optionalDependencies`. The dependency stays in the group that declares it, so a dependency in `devDependencies` is still left out by `pnpm install --prod` and is not installed for the consumers of a published package.
+
+Use it for [tools](./tools.md#tools-from-their-publishers), which can only be development dependencies:
+
+```json title="package.json"
+{
+  "devDependencies": {
+    "cargo-udeps": "gh-release:est31/cargo-udeps@0.1.61"
+  },
+  "dependenciesMeta": {
+    "cargo-udeps": {
+      "optional": true
+    }
+  }
+}
+```
+
+On a platform that the tool has no download for, `pnpm install` leaves `cargo-udeps` out and succeeds.
+
+`pnpm install` fails when it cannot resolve the dependency, for example because the registry has no such package or version. The same holds for an entry of `optionalDependencies`.
+
+The setting applies to the direct dependencies of the project that declares it.
+
+
+### dependenciesMeta.*.tool
+
+`true` marks an entry of `devDependencies` as a [tool](./tools.md#npm-packages-as-tools). pnpm links only the tool's commands into the project, and installs the tool and its dependencies apart from the project's other dependencies. `pnpm add` sets it on every tool it adds. A `crate:`, `aqua:`, or `gh-release:` entry is a tool without it.
+
+```json title="package.json"
+{
+  "devDependencies": {
+    "turbo": "^2.3.0"
+  },
+  "dependenciesMeta": {
+    "turbo": {
+      "tool": true
+    }
+  }
+}
+```
 
 ## peerDependencies
 
@@ -417,7 +484,7 @@ Publishes the package under a different name than the one its manifest carries i
 }
 ```
 
-Only the published artifact is renamed. Dependents, `pnpm-lock.yaml`, and release tooling keep addressing the project by its manifest name. The new name reaches the packed manifest, the tarball filename, and everything that addresses the package at the registry: the already-published check of `pnpm publish -r`, its registry selection, and the release-planning probes of `pnpm change status` and `pnpm version -r`.
+In a packed dependent, a shorthand such as `workspace:^` or a relative path such as `workspace:../foo-v2` uses the dependency's published name. Dependents, `pnpm-lock.yaml`, and release tooling keep addressing the project by its manifest name. The new name reaches the packed manifest, the tarball filename, and everything that addresses the package at the registry: the already-published check of `pnpm publish -r`, its registry selection, and the release-planning probes of `pnpm change status` and `pnpm version -r`.
 
 ### publishConfig.executableFiles
 
@@ -451,6 +518,21 @@ It is expected to have a modified version of the current package in the specifie
 }
 ```
 
+The directory can be outside the package if it is inside the workspace. For example, a package in `packages/foo` can publish from a shared output directory at the workspace root:
+
+```json title="packages/foo/package.json"
+{
+  "name": "foo",
+  "version": "1.0.0",
+  "publishConfig": {
+    "directory": "../../dist/packages/foo",
+    "linkDirectory": false
+  }
+}
+```
+
+An absolute path, or a path that leads outside the workspace, fails with `ERR_PNPM_INVALID_PUBLISH_DIRECTORY`. Outside a workspace, the directory must be inside the package.
+
 ### publishConfig.linkDirectory
 
 * Default: **true**
@@ -470,45 +552,3 @@ For example:
   }
 }
 ```
-
-### publishConfig.variants
-
-* Type: **Array**
-
-Publishes the version as several archives, one per platform, to a registry
-declared with `serverType: pnpr`. pnpm installs the archive that fits the
-host. Each entry describes one archive:
-
-* `targets`: the platform tags the archive runs on, such as `linux-x64`,
-  `linux-x64-musl`, `darwin-arm64-macos_11_0`, or `win32-x64-napi8`. The entry
-  that targets `any` is the archive of every other host, the one npm and other
-  clients install.
-* `files`: patterns of the files only this archive holds. Every file no entry
-  claims goes into every archive.
-* `manifest`: fields that replace the package's fields in this archive's
-  `package.json`. `null` removes a field.
-
-```json title="package.json"
-{
-  "name": "example-cli",
-  "version": "4.0.0",
-  "bin": { "example-cli": "bin/example-cli.js" },
-  "publishConfig": {
-    "variants": [
-      { "targets": ["any"], "files": ["lib/**"] },
-      {
-        "targets": ["linux-x64", "linux-x64-musl"],
-        "files": ["native/linux-x64/example-cli"],
-        "manifest": { "bin": { "example-cli": "native/linux-x64/example-cli" } }
-      }
-    ]
-  }
-}
-```
-
-A platform variant is named by its targets, sorted and joined with `+`, such
-as `linux-x64+linux-x64-musl`. A target appears in one entry only. Without an
-`any` entry, the version has no archive for other hosts, and installing it
-there fails. A platform variant can't run install scripts or have a
-`binding.gyp`, and an entry's `manifest` can't set `name`, `version`, or peer
-dependencies.

@@ -30,7 +30,7 @@ pnx shx@catalog:
 
 ## Running a package manager or a runtime
 
-Added in: v12.0.0-rc.6 (pnpm v12 only)
+Added in: v12.0.0-rc.6
 
 Naming one of the [package managers pnpm provisions](../package-managers.md) (`pnpm`, `npm`, `yarn`, `bun`), or a runtime (`node`, `deno`, `bun`), provisions the real thing instead of installing the npm package that shares its name:
 
@@ -68,6 +68,33 @@ pnx --package=rust@nightly-2026-01-01 cargo build --target wasm32-unknown-unknow
 
 The release gets the profile, components, and targets of the `rust-toolchain.toml` that governs the current directory, plus the target of each `--target` argument.
 
+### Running an executable of a crate
+
+Added in: v12.25.0
+
+A `crate:` specifier runs an executable of a crate from the [Cargo index](../cargo.md#registries). pnpm builds it from the crate's sources. A [Package URL](./add.md#package-urls) such as `pkg:cargo/ripgrep@14.1.1` names a crate too.
+
+```sh
+pnx crate:ripgrep@14 --version
+pnx --package=crate:ripgrep rg --files
+pnx pkg:cargo/ripgrep@14.1.1 --version
+```
+
+* The crate and its dependencies are downloaded into the store, as [`crate:` dependencies](../cargo.md) are, and compiled offline with the `stable` Rust toolchain, which pnpm installs.
+* The dependencies are the ones the crate's `Cargo.lock` pins, as with `cargo install --locked`. A crate published without a `Cargo.lock` gets the newest versions its manifest accepts.
+* A complete version, such as `crate:ripgrep@14.1.1`, names that release alone, as it does for `cargo install`. Any other version is a requirement, and without one the newest stable release runs.
+* Without `--package`, the executable named after the crate runs, or else the only one the crate has.
+* The executables are kept in the dlx cache for [`dlxCacheMaxAge`](../settings/node-modules.md#dlxcachemaxage).
+* [`pnpm add -g crate:<name>`](../global-packages.md#crates) installs them globally.
+
+:::warning
+
+A build runs the build scripts and procedural macros of the crate and of everything it depends on. Naming a crate allows that, as `cargo install` does. [`--allow-build`](#--allow-build) does not apply. With `ignoreScripts`, pnpm refuses to build a crate.
+
+:::
+
+With [`runtimeOnFail`](../settings/cli.md#runtimeonfail) set to `error`, `warn`, or `ignore`, pnpm installs no toolchain and runs the `cargo` on `PATH`. `pnx` does not take this setting from `pnpm-workspace.yaml`. Set it with `--config.runtime-on-fail` or `PNPM_CONFIG_RUNTIME_ON_FAIL`.
+
 ## Options
 
 ### --package &lt;name\>
@@ -89,7 +116,7 @@ pnx --package=yo --package=generator-webapp yo webapp --skip-install
 
 ### --allow-build
 
-A list of package names that are allowed to run build scripts during installation.
+A list of package names that are allowed to run build scripts during installation. Repeat the option or, since v12.23.0, separate names with commas.
 
 Example:
 
@@ -98,6 +125,12 @@ pnx --allow-build=esbuild my-bundler bundle
 ```
 
 The actual packages executed by `pnx` are allowed to run build scripts by default. So if in the above example `my-bundler` has to be built before execution, it will be built.
+
+Prefixing a name with `!` denies its build scripts, including for the executed package itself:
+
+```sh
+pnx --allow-build=!my-bundler my-bundler bundle
+```
 
 When a dependency's build scripts are skipped, `pnx` prompts you to approve them in an interactive terminal. This also applies when reusing a cached install that still has builds awaiting approval. Approved scripts run before the requested command.
 
@@ -114,6 +147,12 @@ Example:
 ```sh
 pnx --package cowsay --package lolcatjs -c 'echo "hi pnpm" | cowsay | lolcatjs'
 ```
+
+### --minimum-release-age &lt;minutes\>, --minimum-release-age-exclude &lt;package-spec\>
+
+Added in: v12.23.0
+
+Set [`minimumReleaseAge`](../settings/dependency-resolution.md#minimumreleaseage) and [`minimumReleaseAgeExclude`](../settings/dependency-resolution.md#minimumreleaseageexclude) for this run, as they do for [`pnpm install`](./install.md).
 
 ### --cpu, --os, --libc
 
@@ -135,3 +174,5 @@ Only the output of the executed command is printed.
 * [`trustPolicy`](../settings/dependency-resolution.md#trustpolicy), [`trustPolicyExclude`](../settings/dependency-resolution.md#trustpolicyexclude), [`trustPolicyIgnoreAfter`](../settings/dependency-resolution.md#trustpolicyignoreafter)
 
 This means `pnx` will refuse to execute freshly published or insufficiently trusted packages the same way a regular `pnpm install` would.
+
+`pnx` ignores other project-local execution, hook, and directory settings in the current directory (`pnpmfile`, `globalPnpmfile`, `configDependencies`, `scriptShell`, `cacheDir`, `storeDir`, `ignoreScripts`, `overrides`, `packageExtensions`, and `patchedDependencies`), while keeping user-level global configuration active.

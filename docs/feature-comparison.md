@@ -10,9 +10,12 @@ title: Feature Comparison
 | [Hoisted `node_modules`]         |:white_check_mark:|:white_check_mark:| Default in npm. |
 | Plug'n'Play                      |:white_check_mark:|:x:               |
 | [Autoinstalling peers]           |:white_check_mark:|:white_check_mark:|
-| [Patching dependencies]          |:white_check_mark:|:x:               |
+| [Patching dependencies]          |:white_check_mark:|:white_check_mark:|
 | [Managing runtimes]              |:white_check_mark:|:x:               |
 | [Managing versions of itself]    |:white_check_mark:|:x:               |
+| [Managing other package managers]|:white_check_mark:|:x:               | npm, Yarn, Bun. |
+| [Installing command-line tools]  |:white_check_mark:|:x:               | From publisher releases, GitHub releases, and crates. |
+| [Cargo] and [Python] dependencies|:white_check_mark:|:x:               | Experimental. |
 | Has a lockfile                   |:white_check_mark:|:white_check_mark:| `pnpm-lock.yaml`, `package-lock.json`. |
 | [Overrides support]              |:white_check_mark:|:white_check_mark:|
 | Content-addressable storage      |:white_check_mark:|:x:               |
@@ -36,6 +39,10 @@ title: Feature Comparison
 [JSR registry support]: ./package-sources.md#jsr-registry
 [Listing licenses]: ./cli/licenses.md
 [Build script security]: ./settings/build.md#allowbuilds
+[Cargo]: ./cargo.md
+[Installing command-line tools]: ./tools.md
+[Managing other package managers]: ./package-managers.md
+[Python]: ./python.md
 [Managing runtimes]: ./cli/runtime.md
 [Managing versions of itself]: ./settings/cli.md#pmonfail
 [Overrides support]: ./settings/dependency-resolution.md#overrides

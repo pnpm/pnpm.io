@@ -21,6 +21,8 @@ The output is a reverse dependency tree: the searched package appears at the roo
 
 Duplicate subtrees are deduplicated in the output and shown as "deduped".
 
+Inside a workspace, `pnpm why` run from the workspace root searches every workspace package. Run from a workspace package, it searches only that package, like [`pnpm list`](./list.md). Pass `--recursive` to search the whole workspace.
+
 ## Options
 
 ### --recursive, -r
@@ -30,7 +32,7 @@ subdirectories or on every workspace package when executed inside a workspace.
 
 ### --json
 
-Show information in JSON format.
+Show information in JSON format. Dependent nodes include a `requires` field containing the declared dependency specifier, when available.
 
 ### --long
 
@@ -39,6 +41,26 @@ Show verbose output.
 ### --parseable
 
 Show parseable output instead of tree view.
+
+### --global, -g
+
+Inspect packages in the global install directory instead of in the current project.
+
+### --ranges
+
+Show the version range that each direct dependent declares for the package, in place of the tree. Dependents that declare the same range are listed under it, and each installed version gets its own section:
+
+```text
+esbuild
+  Installed: 0.28.1
+  Wanted:
+    ^0.28.0:
+      vite@6.1.0
+    ~0.28.0:
+      tsx@4.23.1
+```
+
+A dependent whose manifest cannot be read is listed under `<unknown>`.
 
 ### --prod, -P, --production
 
@@ -62,7 +84,7 @@ Display only dependencies within a specific depth.
 
 ### --exclude-peers
 
-Accepted for compatibility, but has no effect. `pnpm why` always includes peer dependencies.
+Leave out the packages that are reached only as a resolved peer dependency. A package that is also a regular dependency of some project or package stays.
 
 ### --filter &lt;package_selector\>
 

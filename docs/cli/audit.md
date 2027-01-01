@@ -34,13 +34,37 @@ The command exits with code `1` when an advisory at or above the [audit level](#
 pnpm audit signatures
 ```
 
-Verifies the ECDSA registry signatures of installed packages against the public keys published by each registry at `/-/npm/v1/keys`. Scoped registries configured via [`registries`](../settings/dependency-resolution.md#registries) are respected; registries that don't publish signing keys are skipped.
+Verifies the ECDSA registry signatures of installed registry packages against the public keys each registry publishes at `/-/npm/v1/keys`. pnpm respects scoped and prefix-routed registries configured via [`registries`](../settings/dependency-resolution.md#registries), and skips registries that do not publish signing keys as well as tarball, git, and directory dependencies.
 
 Signatures are verified against the package integrity recorded in the lockfile. A package without recorded integrity cannot pass verification.
 
 A registry signs the integrity of a package's `.tgz`. When the lockfile pins tars with [`lockfile.integrityTarget: tar`](../settings/store.md#lockfileintegritytarget), the signature is verified against the `.tgz` integrity the registry publishes, once pnpm has tied it to the tar hash in the lockfile. The store answers for a package it holds. Any other package is downloaded and checked. A package that cannot be tied is reported as invalid, with the reason.
 
 The command exits with code `1` if any package has an invalid signature, or if a registry advertises signing keys but a package was published without a signature. Combine with `--json` to get machine-readable output.
+
+### deprecations
+
+```sh
+pnpm audit deprecations
+```
+
+Lists the installed packages that their registry marks as deprecated, with the message the publisher left. Each package shows the projects that depend on it directly, or a chain of packages that brings it in. When the package has a version that is not deprecated, the newest one is named.
+
+pnpm reads registry metadata from its cache when that metadata is less than 5 minutes old, so right after an install no requests are needed. Older metadata is checked against the registry, so a package deprecated since then is reported. Tarball, git, and directory dependencies are skipped.
+
+The command exits with code `1` if any installed package is deprecated. `--prod`, `--dev`, `--no-optional`, `--json`, `--ignore-registry-errors`, and workspace filters apply to it.
+
+### engines
+
+```sh
+pnpm audit engines
+```
+
+Lists the installed packages that don't support the current Node.js version or platform, with what each one wants. Each package shows the projects that depend on it directly, or a chain of packages that brings it in. These are the packages an install warns about.
+
+pnpm checks the packages against the Node.js version an install uses: the [`nodeVersion`](../settings/cli.md#nodeversion) setting, the Node.js version the lockfile pins for the root project, or the system Node.js. The platform includes [`supportedArchitectures`](../settings/dependency-resolution.md#supportedarchitectures). An optional dependency that an install skips is not listed. The command reads the lockfile and makes no registry requests.
+
+The command exits with code `1` if any installed package is incompatible. `--prod`, `--dev`, `--no-optional`, `--json`, and workspace filters apply to it.
 
 ## Options
 
@@ -57,9 +81,19 @@ This can also be set via [`audit.level`](#auditlevel) in `pnpm-workspace.yaml`.
 
 Add overrides to the `pnpm-workspace.yaml` file to force non-vulnerable versions of the dependencies.
 
+If an existing override still allows a vulnerable version, `--fix` updates its value to a patched version. It lists overrides it cannot update this way, such as those with a wildcard package name.
+
 Use `--fix=update` to fix vulnerabilities by updating the vulnerable packages in the lockfile instead of adding overrides.
 
-When [`minimumReleaseAge`](../settings/dependency-resolution.md#minimumreleaseage) is set, `--fix` also adds the minimum patched version of each advisory to [`minimumReleaseAgeExclude`](../settings/dependency-resolution.md#minimumreleaseageexclude) in `pnpm-workspace.yaml`, so the security fix can be installed without waiting for the release age window.
+If a package only accepts vulnerable versions of its dependency, `--fix=update` also updates that package when a newer version within its declared range no longer leads to a vulnerable version. The [`minimumReleaseAge`](../settings/dependency-resolution.md#minimumreleaseage) and [`trustPolicy`](../settings/dependency-resolution.md#trustpolicy) settings apply to the newer version as in any update. Packages listed in [`update.ignoreDeps`](../settings/dependency-resolution.md#updateignoredeps) are not updated for this reason.
+
+When [`update.changeset`](../settings/dependency-resolution.md#updatechangeset) is `true`, `--fix=update` also writes a [change intent](../versioning.md) for the workspace packages whose dependencies it changed, with the same rules as [`pnpm update --changeset`](./update.md#--changeset).
+
+When [`minimumReleaseAge`](../settings/dependency-resolution.md#minimumreleaseage) would block the minimum patched version, `--fix` adds it to [`minimumReleaseAgeExclude`](../settings/dependency-resolution.md#minimumreleaseageexclude) in `pnpm-workspace.yaml` so it can be installed.
+
+### --no-add-release-age-exclusions
+
+Skip automatic additions to `minimumReleaseAgeExclude` for both fix methods and interactive fixes. The release age policy can still block recently published patches unless an existing exclusion allows them. If the resolver selects a patch that the age policy blocks, `--fix=update` can exit with `ERR_PNPM_NO_MATURE_MATCHING_VERSION`. With `--fix=update`, the update still follows [`minimumReleaseAgeExcludePrune`](../settings/dependency-resolution.md#minimumreleaseageexcludeprune).
 
 ### --interactive, -i
 
@@ -67,7 +101,7 @@ Review the advisories selected by `--fix` and pick which ones to apply. Implies 
 
 ### --json
 
-Output audit report in JSON format.
+Output audit report in JSON format. With `--ignore` or `--ignore-unfixable`, the list of newly ignored IDs goes to stderr.
 
 `patched_versions` is `null` for an advisory with no published fix, so tooling can tell "no fix available" from "fix available at version X".
 
@@ -102,7 +136,7 @@ Their GHSA IDs are saved in `pnpm-workspace.yaml` the same way as with [`--ignor
 
 Ignore a vulnerability by its GitHub advisory ID (GHSA).
 
-The ID is saved in `pnpm-workspace.yaml`, which is created if missing, and no audit report is printed. It is added to [`audit.ignore`](#auditignore) if that list is already set, otherwise to the deprecated `auditConfig.ignoreGhsas`, which pnpm still reads. To have a new project write to `audit.ignore`, create the list first (`audit: { ignore: [] }`).
+The ID is saved in `pnpm-workspace.yaml`, which is created if missing, and the report then lists the advisories that remain. It is added to [`audit.ignore`](#auditignore). If the file only has the deprecated `auditConfig.ignoreGhsas` list, the ID is added there.
 
 ## Configuration
 

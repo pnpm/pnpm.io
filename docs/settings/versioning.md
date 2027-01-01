@@ -6,7 +6,7 @@ sidebar_label: "Versioning"
 
 These settings configure pnpm's native workspace release management, driven by [`pnpm change`](../cli/change.md) and the bare [`pnpm version -r`](../cli/version.md#recursive-releases). See [Release management](../versioning.md) for the workflow they belong to.
 
-Where two workspace projects publish the same name, a project may be referenced by its `./`-prefixed workspace-relative directory instead of its name in `versioning.fixed`, `versioning.ignore`, and the keys of `versioning.lanes`.
+Where two workspace projects publish the same name, a project may be referenced by its `./`-prefixed workspace-relative directory instead of its name in `versioning.fixed`, `versioning.ignore`, `versioning.publishedPrivatePackages`, and the keys of `versioning.lanes`.
 
 ### versioning.fixed
 
@@ -34,6 +34,33 @@ Packages permanently excluded from versioning and dependent propagation. A chang
 versioning:
   ignore:
     - '@example/internal'
+```
+
+### versioning.includePrivatePackages
+
+Added in: v12.23.0
+
+* Default: **true**
+* Type: **Boolean**
+
+When `false`, [`pnpm change`](../cli/change.md) leaves private packages (`"private": true`) out of the packages it offers, and naming one on the command line fails. A change intent that already names a private package still applies, a private package can still be bumped as a dependent, and [`pnpm lane`](../cli/lane.md) can still move one.
+
+```yaml title="pnpm-workspace.yaml"
+versioning:
+  includePrivatePackages: false
+```
+
+### versioning.publishedPrivatePackages
+
+* Default: **[]**
+* Type: **string[]**
+
+Private workspace packages that are published after their manifests are prepared for release. List each package by name or `./`-prefixed workspace directory. pnpm checks these packages against the registry and stores their release sections according to `versioning.changelog.storage`.
+
+```yaml title="pnpm-workspace.yaml"
+versioning:
+  publishedPrivatePackages:
+    - '@example/cli'
 ```
 
 ### versioning.maxBump
@@ -94,7 +121,7 @@ With `registry`, no `CHANGELOG.md` is committed: each release's section is compo
 
 With `repository`, a `CHANGELOG.md` is committed in every package.
 
-Private packages always use `repository` storage, as they are never published.
+Private packages use `repository` storage unless they are listed in [`versioning.publishedPrivatePackages`](#versioningpublishedprivatepackages).
 
 ```yaml title="pnpm-workspace.yaml"
 versioning:

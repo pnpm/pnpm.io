@@ -1,0 +1,11 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.pnpm/docs",
+  "title": "pnpm MCP server",
+  "description": "Search and read the current English pnpm documentation.",
+  "version": "1.0.0",
+  "websiteUrl": "https://pnpm.io/developers/mcp",
+  "remotes": [
+    { "type": "streamable-http", "url": "https://pnpm.io/mcp" }
+  ]
+}

@@ -45,7 +45,8 @@ The global `<pnpm config>/config.yaml` holds the [`_auth`](#_auth) setting.
 
 The `<pnpm config>` directory is:
 
-* `$XDG_CONFIG_HOME/pnpm/`, if `XDG_CONFIG_HOME` is set
+* `$PNPM_CONFIG_HOME/`, if `PNPM_CONFIG_HOME` is non-empty
+* Otherwise, `$XDG_CONFIG_HOME/pnpm/`, if `XDG_CONFIG_HOME` is set
 * `~/AppData/Local/pnpm/config/` on Windows
 * `~/Library/Preferences/pnpm/` on macOS
 * `~/.config/pnpm/` on Linux
@@ -171,7 +172,10 @@ routing depends on where the entry comes from:
    settings. CI can use this to force a proxy registry.
 3. Entries from the global `config.yaml` apply only where no `registry` or
    `registries` setting chooses a registry. The token is still sent to its own
-   URL.
+   URL. Inferring registry routes from `_auth` in the global `config.yaml` is
+   deprecated. pnpm prints a warning for each such route that sends a scope to
+   a registry it would not use otherwise. Declare those routes under
+   [`registries`](./registries.md) to keep them.
 
 From v12.1.0 to v12.15.0, `pnpm login` saved tokens here. Since v12.16.0 it
 saves them in `auth.ini` and removes the token it replaces from `_auth`.
@@ -193,8 +197,11 @@ pnpm does not expand environment variables in the project `.npmrc` for:
 * keys that start with `//`
 * credentials: `_authToken`, `_auth`, `_password`, `username`, `tokenHelper`,
   `cert`, `key`
+* TLS file paths: `cafile`, `<URL>:cafile`, `<URL>:certfile`, `<URL>:keyfile`
 
-pnpm ignores such a setting and prints a warning. The project `.npmrc` comes
+pnpm ignores such a setting and prints a warning. A `registry` or
+`@scope:registry` URL with a placeholder fails the command instead, because
+ignoring it would resolve packages from another registry. The project `.npmrc` comes
 with the repository, so a malicious repository could otherwise send your CI
 tokens to a registry it controls
 ([GHSA-3qhv-2rgh-x77r](https://github.com/pnpm/pnpm/security/advisories/GHSA-3qhv-2rgh-x77r)).
@@ -257,6 +264,8 @@ not secret can be written out in the project `.npmrc`. For registries in
 [`registries`](./settings/dependency-resolution.md#registries).
 
 ## Certificate settings
+
+Relative TLS file paths resolve from the directory containing the file that declares them.
 
 Like the token settings, these go in `.npmrc` or `auth.ini`.
 
@@ -334,6 +343,8 @@ The client certificate to send to the given registry:
 ```ini
 //registry.example.com/:cert=-----BEGIN CERTIFICATE-----...-----END CERTIFICATE-----
 ```
+
+pnpm validates a registry-specific client identity when it selects that registry for a request. An invalid identity for an unused registry does not prevent package manager updates. If a command cannot switch TLS settings when it follows a redirect, it rejects redirects to a destination with different TLS settings.
 
 ### &lt;URL&gt;&#58;certfile
 

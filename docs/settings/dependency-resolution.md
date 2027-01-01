@@ -11,7 +11,7 @@ dependency graph, including peer dependencies. This is useful for enforcing all 
 version of a dependency, backporting a fix, replacing a dependency with a fork, or
 removing an unused dependency.
 
-The overrides field can only be set at the root of the project.
+The overrides field can only be set at the root of the project. A relative `file:` override is resolved from that root. The lockfile may use a shorter relative path to the same directory.
 
 An example of the `overrides` field:
 
@@ -26,7 +26,7 @@ overrides:
 You may specify the package the overridden dependency belongs to by
 separating the package selector from the dependency selector with a ">", for
 example `qar@1>zoo` will only override the `zoo` dependency of `qar@1`, not for
-any other dependencies.
+any other dependencies. A selector can name only one parent.
 
 Both the parent selector and the target selector support `*` wildcard patterns on package names:
 
@@ -35,6 +35,35 @@ overrides:
   "@esbuild/*:optional": "-"
   "@mui/*>react:peer": "^17.0.0 || ^18.0.0"
 ```
+
+#### Override key syntax
+
+Tools that read `overrides` can parse each key using this [ABNF grammar](https://www.rfc-editor.org/rfc/rfc5234). The `%s` prefix marks [case-sensitive literals](https://www.rfc-editor.org/rfc/rfc7405).
+
+```abnf
+override-key = [package-selector ">"] package-selector [dependency-type]
+package-selector = package-name ["@" specifier]
+package-name = ["@" 1*name-char "/"] 1*name-char
+name-char = ALPHA / DIGIT / "-" / "_" / "." / "!" / "~" / "*" / "'" / "(" / ")"
+specifier = <possibly empty dependency specifier containing no colon>
+dependency-type = %s":prod" / %s":optional" / %s":peer"
+```
+
+Apply these rules to the decoded YAML key:
+
+1. Trim surrounding whitespace. A `>` separates parent and target when it has a preceding character other than an ASCII space, `|`, or `@`. Reject keys with more than one such separator. Trim the parent and target separately.
+2. Read a dependency type only at the end of the target. Within each package selector, the first `@` after the initial character introduces the specifier. This preserves the leading `@` of a scoped name.
+3. An unscoped name cannot start with `.`, `-`, or `_`, or equal `node_modules` or `favicon.ico` (case-insensitive). In a scoped name, the part after `/` cannot start with `.`.
+4. Keep an absent specifier distinct from an empty one. An empty specifier is valid only for a [convergence override](#convergence-overrides) on a single package name without a wildcard or dependency type.
+
+| Key | Parent | Target | Target specifier | Dependency type |
+| --- | --- | --- | --- | --- |
+| `leaf@>1` | absent | `leaf` | `>1` | absent |
+| `top@>=1>leaf:peer` | `top` with specifier `>=1` | `leaf` | absent | `peer` |
+| `@scope/*:optional` | absent | `@scope/*` | absent | `optional` |
+| `leaf@` | absent | `leaf` | empty | absent |
+
+For example, `top:peer>leaf` is invalid because the suffix is on the parent. `top>middle>leaf` is invalid because it names two parents.
 
 #### Dependency-type selectors
 
@@ -65,6 +94,20 @@ overrides:
 
 You may also reference a named catalog with `catalog:<name>`. See [Catalogs](../catalogs.md) for more details.
 
+A wildcard target with a `catalog:` value overrides each matching dependency with its own catalog entry. Dependencies the catalog has no entry for are not overridden. An install fails if the wildcard matches no entry in the catalog.
+
+```yaml title="pnpm-workspace.yaml"
+catalogs:
+  scope:
+    "@scope/core": "2.1.0"
+    "@scope/utils": "2.1.3"
+
+overrides:
+  "parent>@scope/*": "catalog:scope"
+```
+
+The lockfile records one override per matched catalog entry, such as `parent>@scope/core`. Another override can't match a package that such a wildcard takes from the catalog, unless precedence settles the two by their parent selectors. For example, `parent>@scope/core` or `parent>@scope/*:prod` next to the override above fails the install. `@scope/core` with no parent works, because the override with a parent wins.
+
 If you find that your use of a certain package doesn't require one of its dependencies, you may use `-` to remove it. For example, if package `foo@1.0.0` requires a large package named `bar` for a function that you don't use, removing it could reduce install time:
 
 ```yaml title="pnpm-workspace.yaml"
@@ -73,6 +116,18 @@ overrides:
 ```
 
 This feature is especially useful with `optionalDependencies`, where most optional packages can be safely skipped.
+
+#### Override precedence
+
+When several overrides match a dependency, pnpm applies the most specific one:
+
+1. An override with a parent selector beats one without.
+2. A parent name without a wildcard beats one with a wildcard.
+3. A target name without a wildcard beats one with a wildcard.
+4. A target with a dependency type beats one without.
+5. A range that the other override's range contains beats it.
+
+If no single override wins by these rules, pnpm applies the one that comes first in `overrides`. If their values differ, an install that resolves the whole dependency graph prints a warning that names the competing overrides. For example, `foo@>=1.0.0 <1.5.0` and `foo@>=1.3.0 <2` both match a dependency on `foo@^1.0.0`, and neither range contains the other.
 
 #### Convergence overrides
 
@@ -92,7 +147,7 @@ Rules:
 - Convergence overrides cannot be combined with a parent selector: `"parent>pkg@"` is rejected.
 - A regular override always wins over a convergence override for the same edge.
 
-When a full resolution finds that every declared range also admits a newer version, pnpm warns that the override is stale and names the version to converge on instead.
+When a full resolution finds that every declared range also admits a newer version, pnpm warns that the override is stale and names the version to converge on instead. The check counts the ranges your projects declare in every dependency field and the ranges your dependencies declare in `dependencies`, `optionalDependencies`, and `peerDependencies`.
 
 #### Overriding peer dependencies
 
@@ -121,6 +176,30 @@ packageExtensions:
 overrides:
   "react-dom>react:peer": "-"
 ```
+
+#### overrides.rules and overrides.unused
+
+Put selectors under `overrides.rules` to configure unused overrides alongside them. Use `rules: {}` for an empty map. Without `rules`, a key named `unused` refers to a package.
+
+```yaml title="pnpm-workspace.yaml"
+overrides:
+  unused: ignore
+  rules:
+    example-tool: ^2.0.0
+```
+
+`overrides.unused` accepts `warn` (the default) or `ignore`. The warning follows the same rules as `warnUnusedOverrides`. When a file sets both, `overrides.unused` wins.
+
+### warnUnusedOverrides
+
+Deprecated: use [`overrides.unused`](#overridesrules-and-overridesunused) instead, with the selectors under `overrides.rules`. `warnUnusedOverrides: true` is `overrides.unused: warn`, and `false` is `overrides.unused: ignore`. pnpm 13 does not read `warnUnusedOverrides`.
+
+* Default: **true**
+* Type: **Boolean**
+
+When `true`, an install that resolves the whole dependency graph warns about every entry in [`overrides`](#overrides) that matched no dependency, in one line such as `2 overrides matched no dependency: foo, parent>child`.
+
+Only the entries that `pnpm-workspace.yaml` or a local file it includes declares are reported. Entries a config dependency or an `updateConfig` hook adds are not. Convergence overrides are not reported either, since pnpm warns about them when they go stale, and neither are removal overrides (`"-"`), which leave nothing to match against. An override that applied nowhere only because it [came later in `overrides`](#override-precedence) is not reported either, since the precedence warning names it.
 
 ### packageExtensions
 
@@ -170,6 +249,56 @@ If you use `packageExtensions`, consider sending a PR upstream and contributing 
 
 [`@yarnpkg/extensions`]: https://github.com/yarnpkg/berry/blob/master/packages/yarnpkg-extensions/sources/index.ts
 
+### ghReleaseTools
+
+Added in: v12.27.0
+
+* Default: **undefined**
+* Type: **Object**
+
+Describes the releases of a repository that a [`gh-release:`](../tools.md#tools-from-github-releases) tool is installed from. Use it when pnpm picks the wrong asset or command, or cannot pick one. Each key is the `<owner>/<repository>` of the specifier.
+
+```yaml title="pnpm-workspace.yaml"
+ghReleaseTools:
+  acme/widget:
+    asset: widget-{{.Version}}-{{.Arch}}-{{.OS}}.{{.Format}}
+    format: tar.gz
+    replacements:
+      amd64: x86_64
+      arm64: aarch64
+      darwin: apple-darwin
+      linux: unknown-linux-musl
+      windows: pc-windows-msvc
+    files:
+      - name: widget
+        src: widget-{{.Version}}/bin/widget
+    overrides:
+      - goos: windows
+        format: zip
+```
+
+The fields are those of an [aqua registry entry](https://aquaproj.github.io/docs/reference/registry-config/), with its [templates](https://aquaproj.github.io/docs/reference/registry-config/template). An entry that works can be contributed to the aqua registry, and the tool then installs with `aqua:`.
+
+Each field replaces one part of what pnpm finds on its own:
+
+| Field | Meaning |
+| --- | --- |
+| `asset` | The template of the asset's file name. Without it, pnpm picks the asset by its name. |
+| `format` | The archive format: `tar.gz`, `tar.xz`, `tar.zst`, `zip`, `gz`, or `raw` for a program released on its own. Without it, the asset's extension gives the format. When several assets fit a platform, pnpm takes the one in this format. |
+| `append_ext` | `false` keeps `asset` as written. Otherwise, when `format` is set, pnpm appends it to an asset name that has no archive extension. |
+| `complete_windows_ext` | `false` keeps the names of a Windows asset and its programs as written. Otherwise pnpm appends `.exe` to one that has no extension. |
+| `files` | The tool's commands. Each has a `name`, and a `src` template when its program is not at the top of the archive under that name. Without `files`, the command is the dependency's name, and pnpm downloads each archive to find its program. |
+| `replacements` | What `{{.OS}}` and `{{.Arch}}` render in place of `linux`, `darwin`, `windows`, `amd64`, and `arm64`. |
+| `overrides` | The fields above for single platforms. An item applies to the platforms its `goos` (`linux`, `darwin`, or `windows`) and `goarch` (`amd64` or `arm64`) name. The first item that applies is used. |
+| `supported_envs` | The platforms the tool is installed on: operating systems, architectures, `<system>/<architecture>` pairs, or `all`. |
+| `version_prefix` | What a release tag has before its version, such as `widget-` for `widget-1.2.3`. pnpm skips the tags without it. |
+
+pnpm rejects any other field. A `gh-release:` tool is always downloaded from the releases of its own repository.
+
+When an entry changes, pnpm keeps the version of the repository's locked tools and resolves their downloads again. `pnpm install --frozen-lockfile` fails until the lockfile is updated.
+
+Set `ghReleaseTools` in `pnpm-workspace.yaml`. pnpm ignores it in the global configuration file. `pnx` reads the entries of the project it runs in.
+
 ### allowedDeprecatedVersions
 
 This setting allows muting deprecation warnings of specific packages.
@@ -202,12 +331,16 @@ Patterns are also supported, so you may ignore any packages from a scope: `@babe
 
 The ignored packages still update when you name them, as in `pnpm update load-json-file`. They stay unchanged when every selector is negated, as in `pnpm update '!webpack'`.
 
+When [`cargo.enabled`](../cargo.md#cargoenabled) is `true`, a pattern also matches Cargo dependencies, by alias or by crate name. An ignored crate and an ignored Rust toolchain (`rust`) stay unchanged even when you name them, as in `pnpm update crate:serde`. Remove them from `ignoreDeps` to update them.
+
+Since v12.30.0, when GitHub Actions are checked, as with [`update.githubActions`](#updategithubactions), a pattern shaped like `owner/repo`, such as `actions/checkout` or `actions/*`, also matches actions. An exception such as `!actions/checkout` keeps that action out of the ignore list. A pattern without a wildcard also covers the actions under that repository, such as `actions/cache/save`. An ignored action stays unchanged even when you name it.
+
 #### update.changeset
 
 * Default: **false**
 * Type: **Boolean**
 
-When `true`, `pnpm update` writes a [change intent](../versioning.md) after updating workspace manifests, declaring a `patch` bump for every workspace package whose `dependencies` or `optionalDependencies` were changed by the update and a `major` bump when its `peerDependencies` changed. Same as passing [`--changeset`](../cli/update.md#--changeset); pass `--no-changeset` to override the setting for a single run.
+When `true`, `pnpm update` and [`pnpm audit --fix=update`](../cli/audit.md#--fix) write a [change intent](../versioning.md) after updating workspace manifests, declaring a `patch` bump for every workspace package whose `dependencies` or `optionalDependencies` were changed by the update and a `major` bump when its `peerDependencies` changed. For `pnpm update`, this is the same as passing [`--changeset`](../cli/update.md#--changeset), and `--no-changeset` overrides the setting for a single run.
 
 #### update.githubActions
 
@@ -285,11 +418,28 @@ supportedArchitectures:
   - win32-x64
 ```
 
-Each entry is a platform tag, the same tags a package's [`publishConfig.variants`](../package_json.md#publishconfigvariants) entries name: `<os>-<cpu>`, then for Linux `musl` when the platform uses musl, then the floors and ABI the platform has, such as `linux-x64-manylinux_2_28` (glibc 2.28), `darwin-arm64-macos_14_0`, `win32-x64-windows_10_0`, `linux-x64-napi8`, or `linux-x64-node127` (a Node.js ABI). `<os>` and `<cpu>` are Node.js names, so `freebsd-x64` and `linux-loong64` are platforms too. Linux entries without a C library mean glibc.
+Each entry is a platform tag: `<os>-<cpu>`, then for Linux `musl` when the platform uses musl, then the floors and ABI the platform has, such as `linux-x64-manylinux_2_28` (glibc 2.28), `darwin-arm64-macos_14_0`, `win32-x64-windows_10_0`, `linux-x64-napi8`, or `linux-x64-node127` (a Node.js ABI). `<os>` and `<cpu>` are Node.js names, so `freebsd-x64` and `linux-loong64` are platforms too. Linux entries without a C library mean glibc.
 
 The spellings pnpm accepted before platform tags still work: `glibc` or `gnu` for the C library, other names of an architecture such as `amd64`, a `musllinux_<major>_<minor>` wheel baseline, and Rust target triples, so `x86_64-unknown-linux-gnu` is equivalent to `linux-x64`. `current` includes the platform running the install. Python resolves for the Linux, macOS, and Windows platforms of the list and reports the others.
 
 The list prepares only the named platforms. The mapping form continues to work with its existing meaning. Python uses these targets together with [`python.versions`](../python.md#pythonversions) when locking for multiple environments.
+
+#### Lockfile coverage and local downloads
+
+Use separate lists when a shared lockfile needs to cover more platforms than each machine downloads:
+
+```yaml title="pnpm-workspace.yaml"
+supportedArchitectures:
+  resolve: [darwin-arm64, linux-x64, win32-x64]
+  fetch: [current]
+  required: [darwin-arm64, linux-x64]
+```
+
+* `resolve` limits lockfile coverage for optional dependencies, Node.js, Bun, and Deno runtimes, aqua tools, and the optional dependencies of config dependencies. The pnpm version that `packageManager` pins keeps every platform, so it runs on any machine. pnpm can read package metadata to check platform constraints. It skips an incompatible optional dependency and its children. The list also selects the platforms for a Python lockfile.
+* `fetch` selects which optional dependencies to install and which available aqua tool binaries to cache locally. It defaults to `[current]`. pnpm links the host's tool binary.
+* `required` makes resolution fail if an aqua tool lacks a download for a listed platform. Optional dependencies stay optional.
+
+You can omit any list. Without `resolve`, pnpm keeps its default resolution coverage. With `resolve`, each named `fetch` or `required` platform must appear in it. When `fetch` includes `current` or is omitted, the host must be covered by `resolve` to install or fetch. An entry for the host's system, CPU, and C library covers it, even if the entry adds a floor such as `manylinux_2_28` or `macos_14_0`. You can still run `pnpm install --lockfile-only` on a host outside that list. A `resolve` entry of `current` records the host in the lockfile. Use named platforms for coverage shared across machines. Changing only `fetch` works with a frozen lockfile.
 
 ### optional
 
@@ -339,13 +489,22 @@ dependencies for other platforms on purpose, prefer
 
 To reduce the risk of installing compromised or defective packages, you can delay the installation of newly published versions. In most cases, malicious releases are discovered and removed from the registry within an hour.
 
-`minimumReleaseAge` defines the minimum number of minutes that must pass after a version is published before pnpm will install it. This applies to **all dependencies**, including transitive ones. It does not apply to a [config dependency](../config-dependencies.md) pinned with `version+integrity`.
+`minimumReleaseAge` defines the minimum number of minutes that must pass after a version is published before pnpm will install it. This applies to **all dependencies**, including transitive ones. For Node.js in `devEngines.runtime`, pnpm counts the window from the end of the UTC release date because the Node.js mirror publishes only the day. It does not apply to a [config dependency](../config-dependencies.md) pinned with `version+integrity`.
+
+For a crate that pnpm builds, for [`pnx crate:<name>`](../cli/pnx.md#running-an-executable-of-a-crate), [`pnpm add -g crate:<name>`](../global-packages.md#crates), or a [`crate:` development dependency](../tools.md#tools-built-from-crates), the check applies to the release of the crate, dated by the `pubtime` field of the Cargo index. The crates in its published `Cargo.lock` are not checked. Neither are the dependencies in `Cargo.toml` files, nor a crate release that `pnpm-lock.yaml` already pins. [`minimumReleaseAgeIgnoreMissingTime`](#minimumreleaseageignoremissingtime) decides what happens when the Cargo index does not date a release.
+
+A [`minimumReleaseAgeExclude`](#minimumreleaseageexclude) entry exempts a crate only when it names the crate as `crate:<name>`, such as `crate:ripgrep` or `crate:ripgrep@14.1.1`. Under [`minimumReleaseAgeStrict`](#minimumreleaseagestrict), a crate with no release old enough fails the command. pnpm does not offer to add the exclusion.
 
 For example, the following setting ensures that only packages released at least one day ago can be installed:
 
 ```yaml title="pnpm-workspace.yaml"
 minimumReleaseAge: 1440
 ```
+
+When the stable version tagged `latest` is too new, pnpm uses the newest stable version of the same major that is old enough. If that major has only prereleases that are old enough, the result depends on the project:
+
+* A project that uses a stable version of the package gets the newest stable version from an earlier major. If no stable version is old enough, it gets the newest of those prereleases.
+* A project that uses a prerelease of the package, or does not use the package yet, gets the newest of those prereleases.
 
 A registry declared [`serverType: pnpr`](../registries.md#servertype) supports a `minimumReleaseAge` of at most 43200 minutes (30 days).
 
@@ -367,6 +526,8 @@ minimumReleaseAgeExclude:
 
 In this case, all dependencies must be at least a day old, except `webpack` and `react`, which are installed immediately upon release.
 
+To exempt a crate that pnpm builds, prefix its name with `crate:`, such as `crate:ripgrep`. An entry without the prefix does not apply to crates. A crate entry cannot be negated, as in `!crate:ripgrep`.
+
 You may also use patterns. For instance, allow all packages from your org:
 
 ```yaml title="pnpm-workspace.yaml"
@@ -375,7 +536,7 @@ minimumReleaseAgeExclude:
 - '@myorg/*'
 ```
 
-You may also exempt specific versions (or a list of specific versions using a disjunction with `||`). This allows pinning exceptions to mature-time rules:
+You may also exempt specific versions (or a list of specific versions using a disjunction with `||`). A versioned entry can use `*` or `?` after a literal scope, such as `@myorg/tool-*@1.2.3`. This exempts matching packages at that version, including packages added later. Exact versions ignore SemVer build metadata. For example, an exception for `1.0.0-rc.1+build.7` matches `1.0.0-rc.1`.
 
 ```yaml title="pnpm-workspace.yaml"
 minimumReleaseAge: 1440
@@ -389,16 +550,16 @@ minimumReleaseAgeExclude:
 * Default: **false**
 * Type: **Boolean**
 
-When set to `true`, `pnpm install`, `pnpm add`, `pnpm update`, `pnpm remove`, and `pnpm dedupe` prune the entries of [`minimumReleaseAgeExclude`](#minimumreleaseageexclude) in `pnpm-workspace.yaml` that the freshly written lockfile no longer resolves: a version that is gone is dropped (an entry is removed once none of its versions remain), and an entry for a package that is no longer in the lockfile is removed too. Name patterns (`@myorg/*`) are always kept. Pruning also checks resolved configuration dependencies and their transitive dependencies.
+When set to `true`, `pnpm install`, `pnpm add`, `pnpm update`, `pnpm remove`, and `pnpm dedupe` prune the entries of [`minimumReleaseAgeExclude`](#minimumreleaseageexclude) in `pnpm-workspace.yaml` that the freshly written lockfile no longer resolves: a version that is gone is dropped (an entry is removed once none of its versions remain), and an entry for a package that is no longer in the lockfile is removed too. Pruning keeps name patterns that contain `*` or `?` and negated patterns that start with `!`. Pruning also checks resolved configuration dependencies and their transitive dependencies.
 
-The cleanup is skipped when the install's lockfile does not cover the whole workspace ([`sharedWorkspaceLockfile: false`](../workspaces.md#sharedworkspacelockfile)), since entries another project still needs would look stale. Comments on the entries that are kept survive the rewrite.
+With [per-project lockfiles](../workspaces.md#sharedworkspacelockfile), a full workspace install checks every project's lockfile before pruning. A filtered install skips cleanup in that layout. Comments on the entries that are kept survive the rewrite.
 
 ### minimumReleaseAgeIgnoreMissingTime
 
 * Default: **true**
 * Type: **Boolean**
 
-When `true`, pnpm skips the [`minimumReleaseAge`](#minimumreleaseage) check for a package whose registry metadata does not include the `time` field (some private registries and mirrors omit it). Set to `false` to fail resolution in that case instead of installing the package.
+When `true`, pnpm skips the [`minimumReleaseAge`](#minimumreleaseage) check, with a warning, for a package whose registry metadata does not include the `time` field. Some private registries and mirrors omit it. If the `time` field dates only some versions, pnpm still checks the dated versions and skips the check only when it picks an undated one. Set to `false` to fail resolution in these cases instead of installing the package. For Node.js runtimes, the setting applies to each release whose mirror entry omits its date. For a crate that pnpm builds, set to `false`, pnpm skips each release whose Cargo index entry has no `pubtime` and picks a lower version that is dated. A release that `minimumReleaseAgeExclude` lists is not skipped. If every dated release is too new, strict mode fails, and non-strict mode uses the lowest version among them with a warning. Resolution fails if no release is dated or excluded. For `aqua:` tools whose versions have no publication time (such as repositories listed from GitHub tags), set to `false`, pnpm skips undated versions and fails resolution with `ERR_PNPM_MISSING_TIME` when no dated release matches.
 
 ```yaml title="pnpm-workspace.yaml"
 minimumReleaseAgeIgnoreMissingTime: false
@@ -407,6 +568,23 @@ minimumReleaseAgeIgnoreMissingTime: false
 The setting also governs [`trustPolicy`](#trustpolicy), which reads the same publish dates: `trustPolicy: no-downgrade` skips a package the registry cannot date, with a warning, rather than failing the install with `ERR_PNPM_MISSING_TIME`.
 
 The opt-in covers a registry that cannot date its releases, not a package a registry says it never published: during [lockfile verification](../supply-chain-security.md), a lockfile entry missing from a packument that does date every version it lists remains a hard failure.
+
+### referenceTime
+
+* Default: **undefined**
+* Type: **String** (an RFC 3339 timestamp)
+
+The reference time used to evaluate time-dependent settings. When unset, pnpm uses the current time. Currently, this applies to [`minimumReleaseAge`](#minimumreleaseage) and [`trustPolicyIgnoreAfter`](#trustpolicyignoreafter), during both resolution and [lockfile verification](../supply-chain-security.md).
+
+A fixed reference time keeps these age thresholds unchanged between runs. It does not freeze registry metadata or affect timeouts, retries, or cache expiration.
+
+Set it in `pnpm-workspace.yaml` or with the `PNPM_CONFIG_REFERENCE_TIME` environment variable. The global `config.yaml` does not apply it. In `pnpm-workspace.yaml`, a value that is not a timestamp, or is more than 10 minutes later than the current time, fails the command. From any other source, such a value is ignored with a warning. A job that advances the time should write one safely in the past, such as the start of the current day.
+
+While a `minimumReleaseAge` cutoff, or a `trustPolicyIgnoreAfter` window under `trustPolicy: no-downgrade`, counts back from the setting, an install that uses [`pnprServer`](/pnpr/install-acceleration#enabling-it) resolves locally.
+
+```yaml title="pnpm-workspace.yaml"
+referenceTime: "2026-11-01T00:00:00Z"
+```
 
 ### minimumReleaseAgeStrict
 
@@ -420,6 +598,8 @@ The default depends on whether you configured `minimumReleaseAge` yourself: if y
 ```yaml title="pnpm-workspace.yaml"
 minimumReleaseAgeStrict: true
 ```
+
+When resolving through a pnpr server, strict mode fails the request if no mature version matches. In non-strict mode, pnpm adds fallback versions selected by the server to `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`.
 
 ### trustPolicy
 
@@ -435,7 +615,7 @@ The check also covers the pnpm version a project pins in `packageManager` or `de
 * Default: **[]**
 * Type: **string[]**
 
-A list of package selectors that should be excluded from the trust policy check. This allows you to install specific packages or versions even if they don't satisfy the `trustPolicy` requirement.
+A list of package selectors that should be excluded from the trust policy check. This allows you to install specific packages or versions even if they don't satisfy the `trustPolicy` requirement. Versioned name patterns follow the same rules as [minimumReleaseAgeExclude](#minimumreleaseageexclude). Exact versions ignore SemVer build metadata.
 
 For example:
 
@@ -461,16 +641,16 @@ Added in: v12.4.0
 * Default: **false**
 * Type: **Boolean**
 
-When set to `true`, `pnpm install`, `pnpm add`, `pnpm update`, `pnpm remove`, and `pnpm dedupe` prune the entries of [`trustPolicyExclude`](#trustpolicyexclude) in `pnpm-workspace.yaml` that the freshly written lockfile no longer resolves: a version that is gone is dropped (an entry is removed once none of its versions remain), and an entry for a package that is no longer in the lockfile is removed too. Name patterns (`@myorg/*`) are always kept. Pruning also checks resolved configuration dependencies and their transitive dependencies.
+When set to `true`, `pnpm install`, `pnpm add`, `pnpm update`, `pnpm remove`, and `pnpm dedupe` prune the entries of [`trustPolicyExclude`](#trustpolicyexclude) in `pnpm-workspace.yaml` that the freshly written lockfile no longer resolves: a version that is gone is dropped (an entry is removed once none of its versions remain), and an entry for a package that is no longer in the lockfile is removed too. Pruning keeps name patterns that contain `*` or `?` and negated patterns that start with `!`. Pruning also checks resolved configuration dependencies and their transitive dependencies.
 
-The cleanup is skipped when the install's lockfile does not cover the whole workspace ([`sharedWorkspaceLockfile: false`](../workspaces.md#sharedworkspacelockfile)), since entries another project still needs would look stale. Comments on the entries that are kept survive the rewrite.
+With [per-project lockfiles](../workspaces.md#sharedworkspacelockfile), a full workspace install checks every project's lockfile before pruning. A filtered install skips cleanup in that layout. Comments on the entries that are kept survive the rewrite.
 
 ### trustLockfile
 
 * Default: **false**
 * Type: **Boolean**
 
-When `true`, `pnpm install` skips the supply-chain verification pass that re-applies [`minimumReleaseAge`](#minimumreleaseage) and [`trustPolicy`](#trustpolicy) to every entry in the loaded lockfile. The install treats the lockfile as already trusted.
+When `true`, `pnpm install` skips the supply-chain verification pass that re-applies [`minimumReleaseAge`](#minimumreleaseage), [`trustPolicy`](#trustpolicy), and [`blockExoticSubdeps`](#blockexoticsubdeps) to every entry in the loaded lockfile. The install treats the lockfile as already trusted.
 
 Useful in environments where the lockfile is effectively part of the trusted base: closed-source projects where every commit comes from a trusted author. A poisoned lockfile (one a contributor authored under a weaker policy than CI enforces) can slip through, so leave this `false` whenever outside collaborators can edit the lockfile.
 
@@ -481,13 +661,15 @@ On large workspaces the verification pass holds per-package registry metadata in
 * Default: **true**
 * Type: **Boolean**
 
-When set to `true`, only direct dependencies (those listed in your root `package.json`) may use exotic sources (like git repositories or direct tarball URLs). All transitive dependencies must be resolved from a trusted source, such as the configured registry, local file paths, workspace links, or trusted GitHub repositories (node, bun, deno).
+When set to `true`, only direct dependencies (those listed in your root `package.json`) may use exotic sources (like git repositories or direct tarball URLs). All transitive dependencies must be resolved from a trusted source, such as the configured registry, workspace packages, or trusted GitHub repositories (node, bun, deno). Non-local packages cannot resolve host filesystem paths (`file:` or `link:`) outside their own package archive unless rewritten by workspace `overrides`, `packageExtensions`, or `.pnpmfile.cjs`.
 
 This setting helps secure the dependency supply chain by preventing transitive dependencies from pulling in code from untrusted locations.
 
 Exotic sources include:
 * Git repositories (`git+ssh://...`)
 * Direct URL links to tarballs (`https://.../package.tgz`)
+
+A pnpr server does not fetch exotic subdependencies. With [`pnprServer`](#pnprserver) set and `blockExoticSubdeps: false`, pnpm resolves locally.
 
 ### registries
 
@@ -579,7 +761,7 @@ The built-in URLs are also the prefixes that a tarball URL recorded in the lockf
 
 #### Reserved alias names
 
-An alias that shadows a reserved dependency specifier prefix (`file`, `link`, `workspace`, `runtime`, `npm`, `jsr`, `git`, `github`, `gitlab`, `bitbucket`, `catalog`, `custom`, `http`, `https`, `ssh`) is rejected with `ERR_PNPM_RESERVED_NAMED_REGISTRY_NAME`. Since v12.5.0, `pkg` is also reserved, regardless of case, for Package URLs. Since v12.13.0, `tool` is reserved for [provisioned tools](../package-sources.md#provisioned-tools). An alias must also start with a letter and contain only letters, digits, `.`, `_`, and `-`.
+An alias that shadows a reserved dependency specifier prefix (`file`, `link`, `workspace`, `runtime`, `npm`, `jsr`, `git`, `github`, `gitlab`, `bitbucket`, `catalog`, `custom`, `http`, `https`, `ssh`) is rejected with `ERR_PNPM_RESERVED_NAMED_REGISTRY_NAME`. Since v12.5.0, `pkg` is also reserved, regardless of case, for Package URLs. Since v12.13.0, `tool` is reserved for [provisioned tools](../tools.md#provisioned-tools). An alias must also start with a letter and contain only letters, digits, `.`, `_`, and `-`.
 
 #### Named registries in the lockfile
 
@@ -636,7 +818,11 @@ pnprServer: https://pnpr.example.com/
 
 This can also be configured via the `--config.pnprServer=<url>` command-line option or the `PNPM_CONFIG_PNPR_SERVER` environment variable.
 
-When `pnprServer` is set, authentication headers configured for the pnpr server URL in `.npmrc` (for example, `//pnpr.example.com/:_authToken=...`) are automatically sent to authenticate requests to the server.
+If the server refuses a setting the install uses, or cannot return the lockfile format pnpm reads, pnpm prints a warning and resolves locally.
+
+When `pnprServer` is set, authentication headers configured for the pnpr server URL in `.npmrc` (for example, `//pnpr.example.com/:_authToken=...`) authenticate requests to the server over HTTPS or loopback HTTP.
+
+When remote resolution fails, pnpm reports the server's `ERR_PNPR_` error code and reason.
 
 ### autoDedupe
 

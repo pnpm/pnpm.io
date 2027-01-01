@@ -8,7 +8,7 @@ import path from 'node:path'
 // is left here is to move it where Vercel looks for it, so that `vercel build`
 // still turns vercel.json into a deployment.
 
-const ARTIFACTS_DIR = path.resolve('.site-artifacts')
+const ARTIFACTS_DIR = path.resolve('.site-artifacts/build')
 const OUT_DIR = path.resolve('build')
 
 function isPopulated (dir) {

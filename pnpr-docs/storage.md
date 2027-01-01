@@ -6,13 +6,18 @@ title: Storage backends (S3 / R2)
 pnpr keeps two kinds of data:
 
 - **Hosted**: the source of truth. It holds packages published to this server plus
-  anything served in static mode. Lives under `storage`. Packages awaiting
-  approval through [staged publishing](endpoints.md#staged-publishing-endpoints)
-  are held here too, under a reserved `.staged/` namespace.
+  anything served in static mode. Lives under `storage`. The bodies of packages
+  awaiting approval through [staged publishing](endpoints.md#staged-publishing-endpoints)
+  are held under `.staged/`. Their approval records live in the database.
 - **Cache**: the disposable mirror of upstream registries plus the resolver
   cache, lockfile-verdict cache, local shared-artifact store, and S3 upload
   staging scratch. Lives under `cache` (defaults to
   `<storage>/.pnpr-cache`).
+
+Package metadata responses also use a bounded memory cache. Repeated requests
+reuse the response while the package content, tarball metadata, and registry
+URLs are unchanged. Large metadata requests leave the server available to
+handle unrelated requests.
 
 ## Layout
 
@@ -20,63 +25,97 @@ The hosted store has the same layout on disk and in a bucket:
 
 ```text
 <storage>/
-  layout.json                     marks the layout version
-  default/<ecosystem>/            registries without an org
-  orgs/<org>/<ecosystem>/         one namespace per org and ecosystem
-<namespace>/packages/<scope>/<name>/blobs/<file>
+  layout.json                         marks the layout version and store id
+  default/<ecosystem>/                registries in the default namespace
+  namespaces/<namespace>/<ecosystem>/ one partition per namespace and ecosystem
+<partition>/archives/<shard>/<identity>.<incarnation>
 ```
 
-`<ecosystem>` is `npm`, `cargo`, `pypi`, or `oci`. A hosted registry declared
-under an [ecosystem group](ecosystems.md#reusing-a-name-across-ecosystems)
-without an `org` uses its own registry name as its `org`, under
-`orgs/<name>/<ecosystem>/`, for example `orgs/internal/npm/`.
+`<ecosystem>` is `npm`, `cargo`, `pypi`, or `oci`. A hosted registry without
+a `namespace` uses `default/<ecosystem>/`. Set `namespace` explicitly to store
+its packages under `namespaces/<namespace>/<ecosystem>/`. In a namespace name,
+lowercase letters, digits, `.`, `_` and `-` are kept. Every other byte is
+written as `!` and two hex digits.
 
-pnpr stores an npm scoped package under `@<scope>/<name>/` and an unscoped
-package, Cargo crate, or Python project under `@/<name>/`, so `@scope/pkg` is
-in `packages/@scope/pkg/` and `left-pad` in `packages/@/left-pad/`. It stores a
-multi-component container image name `c_1/.../c_k` under
-`@<c_1>/.../@<c_{k-1}>/<c_k>/`, and a single-component one under `@/<name>/`,
-so `acme/app/tool` is in `packages/@acme/@app/tool/` and `ubuntu` in
-`packages/@/ubuntu/`. A `.tgz`, `.sigstore` or `.crate` file is
-stored without the package's unscoped name and the `-` after it, so
-`left-pad-1.0.0.tgz` is `blobs/1.0.0.tgz`. Such a file that does not start
-with the package's name keeps its whole name behind a leading `@`. Every
-other file, such as a container image layer or a Python wheel, keeps its
-name.
+A namespace stores the bytes of an archive once, by their identity: the digest
+its ecosystem checks them by, as `<algorithm>-<hex>`. That is the `sha512` of
+npm's `dist.integrity`, and the `sha256` of an image blob's digest, a crate's
+checksum, or a Python distribution's hash. `<shard>` is the first two hex
+digits of the digest, so `sha512-ab12…` is under `archives/ab/`. A public file
+name, such as `left-pad-1.0.0.tgz`, never reaches the store: the
+[database](#database) maps each file of a package to the identity of
+its bytes, and a download of the file reads the bytes through that mapping.
+Files with the same bytes, of one package or of several, share one stored
+archive.
 
-In every org, scope, name and file name, lowercase letters, digits, `.`,
-`_` and `-` are kept. Every other byte is written as `!` and two hex digits,
-so `@Scope/App` is stored as `@!53cope/!41pp/`.
+pnpr verifies a hosted archive before starting its first download response.
+Unchanged archives reuse that verification when the operating system provides a
+reliable file change timestamp. On Windows, pnpr reads and hashes the complete
+archive before every download, including partial downloads.
+A first download from object storage uses temporary disk space under the cache
+while pnpr checks the complete archive, including when the client requested only
+a byte range. pnpr verifies at most four object-store downloads in parallel. A
+request waiting more than five seconds for verification returns `503 Service
+Unavailable`.
 
-pnpr refuses to start on a store written by a newer pnpr, or on one in the
-layout pnpr used before `layout.json` existed. A cache in another layout is
-emptied on startup and refilled on demand.
+Temporary download files share a 1 GiB admission threshold, reserved in 1 MiB
+units until the response finishes or disconnects. An archive larger than 1 GiB
+reserves the threshold exclusively and can use more than 1 GiB of disk space.
+The total size of these temporary files is bounded by the greater of 1 GiB and
+the largest active archive download. Requests that cannot reserve space return
+`503 Service Unavailable` immediately. Corrupted archives also return
+`503 Service Unavailable`.
 
-## Metadata in SQLite {#sqlite-metadata}
+Provision the cache filesystem with enough free space for the largest published
+archive, including blobs allowed by the [OCI size limit](configuration.md#oci).
 
-pnpr keeps the metadata of every hosted package in an embedded SQLite
-database, by default `<storage>/.metadata/metadata.sqlite`. The `metadata`
-block names another database by URL:
+`<incarnation>` counts the times the bytes were stored, from `1`. Bytes a
+[reclaim](cli.md#gc) removed and a later publish stores again take the next
+incarnation, so a key is never written again once a reclaim may remove it.
+
+When pnpr initializes an empty hosted store and database, it writes a
+random `store_id` into `layout.json` and into the database's
+`hosted_store` table. pnpr refuses to start, collect (`pnpr gc`), verify
+(`pnpr verify`), or migrate (`pnpr migrate-storage`)
+when `layout.json` and `hosted_store` hold different store IDs or when only one
+side holds one. It also refuses a store written by a newer pnpr, or one in an
+earlier layout, including the one pnpr used before `layout.json` existed: move
+to a fresh storage directory or bucket prefix, wipe pnpr's metadata tables, and
+republish. A cache in another layout is emptied on startup and refilled on
+demand.
+
+## The database {#database}
+
+pnpr keeps package metadata, accounts, registries, and the rest of its state
+in a SQL database, by default an embedded SQLite database at
+`<storage>/.metadata/metadata.sqlite`. The `storage.database` block names another database by URL:
 
 ```yaml title="pnpr.yaml"
-storage: ./storage
-metadata:
-  # Optional. A relative path is resolved against the config file's directory.
-  url: sqlite:./metadata.sqlite
+storage:
+  path: ./storage
+  database:
+    # Optional. A relative path is resolved against the config file's directory.
+    url: sqlite:./metadata.sqlite
 ```
 
 Archives stay in the hosted store. The database holds every hosted package's
-metadata in every ecosystem. pnpr keeps metadata only in a database: an `s3:`
-block of a registry that hosts packages needs a [libSQL](#libsql-metadata)
-`url`, and pnpr refuses to start on a
-`metadata` block that still names a `backend`. Earlier releases could keep
+metadata in every ecosystem, former maintainers and unpublished versions, the
+[registries kept in the database](configuration.md#registries-in-the-database),
+SCIM users, and staged-publish approval records. An
+unpublish records former maintainers and removed versions in one transaction.
+Back up this database for package ownership and managed access settings,
+alongside the hosted store for archives and staged bodies. Transparency log
+tiles and checkpoints, and pipeline run streams also stay in the hosted store.
+
+pnpr keeps metadata only in a database: a `storage.s3`
+block needs a [shared database](auth-backends.md), and pnpr refuses to start on a
+`storage.database` block that still names a `backend`. Earlier releases could keep
 each package's metadata as a document beside its archives. pnpr does not read
 those documents. A filesystem store from then starts with empty metadata. An
-`s3:` store from then is refused at startup until `metadata.url` names a
-libSQL database, and then starts with empty metadata. Either way, republish
-its packages. Their old archives stay in the hosted store, and a publish whose
-archive has other bytes at the same key is refused as a conflict, so republish
-the original archives, or remove the old ones from the hosted store first.
+`storage.s3` store from then is refused at startup until `storage.database.url` names a
+shared database, and then starts with empty metadata. Either way, republish
+its packages into a fresh storage directory or bucket prefix: a store in an
+earlier layout is refused.
 
 With SQL metadata:
 
@@ -88,16 +127,17 @@ With SQL metadata:
   under the interpretation profile it was accepted under and with the digests
   of the archive's `package.json` and `npm-shrinkwrap.json`.
 - The database keeps every unpublished version, including the versions of an
-  unpublished package, and refuses to accept one again with `403`, even when
-  the package's tombstone is gone.
+  unpublished package, and refuses to accept one again with `403`. Former
+  maintainers retain their claim to the package name in the same database.
 - A dist-tag change rewrites only that tag, and pnpr keeps the history of
   every move of a tag: when it moved, from which version to which, and who
   moved it. A publish, a document update, and a dist-tag change each record
   the user who made them.
-- Every change to an org's packages advances that org's generation. A hosted
-  npm package response, and the response to a dist-tag change, carry it in a
-  `pnpr-generation` header as `<org>:<generation>`, with an empty org for
-  registries without one. Generations of different orgs are unrelated.
+- Every change to a namespace's packages advances that namespace's generation.
+  A hosted npm package response, and the response to a dist-tag change, carry
+  it in a `pnpr-generation` header as `<namespace>:<generation>`, with an empty
+  namespace for registries in the default namespace. Generations of different
+  namespaces are unrelated.
 - pnpr renders package documents from the database and caches them by
   version, so a dist-tag change or a new release does not re-render the
   versions that did not change.
@@ -110,47 +150,81 @@ With SQL metadata:
 
 SQLite metadata serves one pnpr process. Reads use their own database
 connections, so a read never waits for a write. A `sqlite:` URL cannot be
-combined with an `s3:` block. Back the database file up together with the
+combined with a `storage.s3` block. Back the database file up together with the
 hosted store.
 
-### Schema changes {#metadata-schema-changes}
+The SQLite and libSQL metadata tables use rowid storage for package state,
+accepted manifests, READMEs, release records, and log entries. Large payloads
+stay out of the interior pages used to look up their keys.
 
-pnpr creates its tables in an empty database and marks the database with
-the version of their schema, in the `schema_version` table. pnpr does not
-migrate the metadata schema before 1.0. Until then the version is `0.x`, and
-a pnpr release that changes the schema bumps its minor part. That pnpr
-refuses a database that holds another version, before it changes anything in
-it. The error names the version pnpr expects and what the database holds:
-another version, the integer schema version an older pnpr stored, pnpr's
-metadata tables without a version, or pnpr's version without some of its
-tables, as a wipe that kept the `schema_version` table leaves it.
+SQL timestamps use milliseconds since the Unix epoch and the server's
+application clock. Package publication times must use RFC 3339. Responses
+render them in UTC with millisecond precision.
 
-To start that pnpr, wipe pnpr's metadata tables by hand: drop the
-`schema_version` table and the metadata tables beside it. pnpr then creates
-them afresh. Leave the tables of the [auth backend](auth-backends.md) in
-place when it shares the database. A SQLite database that holds only the
-metadata, as the default `<storage>/.metadata/metadata.sqlite` does, can be
-deleted instead, with its `-wal` and `-shm` files.
+Release notes retain their current text and publish-time digest. Edits and
+deletions do not retain earlier text for restoration.
 
-## Metadata in libSQL {#libsql-metadata}
+### Schema migrations {#metadata-schema-changes}
 
-Several pnpr instances share one metadata database when its URL names a
+pnpr creates its metadata and auth tables in an empty database and records each
+applied migration step in `schema_migrations`, starting with step `1` for the
+1.0 schema. Its `applied_at` column holds milliseconds since the Unix epoch.
+Running servers probe the primary database version at most once per second.
+Requests use the last compatible result while a probe runs or the primary is
+unreachable. After a probe detects a version newer than the server supports,
+that server refuses further requests except liveness probes until it restarts.
+
+When pnpr opens a database at an older numbered version, it
+takes the database write lock and runs each pending migration step in order.
+Steps run in one transaction on SQLite, libSQL, and PostgreSQL, and record
+their version in `schema_migrations` after completing on MySQL.
+
+pnpr refuses a database from a newer release. It refuses a database whose
+`schema_migrations` table cannot be read, or that records a version but lacks
+some of pnpr's tables. It also refuses a database created by a pre-1.0 release,
+including the `0.1.0-alpha` releases, before changing anything in it.
+To replace a pre-1.0 database, drop its pnpr tables (or delete the SQLite file
+and its `-wal` and `-shm` files) together with the hosted store, or move to a
+fresh hosted store (such as a new storage directory or bucket prefix) and a
+fresh database (moving the storage directory replaces the default
+SQLite file only when `storage.database.url` is not set), so pnpr initializes both with
+a new store ID.
+
+## PostgreSQL and MySQL {#postgresql-and-mysql}
+
+Set `storage.database.url` to a `postgres://` or `mysql://` URL to store package
+metadata, accounts, and tokens in the same shared database. Both work with a
+filesystem hosted store or S3. MySQL support is experimental. See
+[Shared database](auth-backends.md) for connection settings and the MySQL
+key-size limit.
+
+pnpr refuses text that holds a NUL character on every database, because
+PostgreSQL cannot store it.
+
+Publication writes commit atomically. Metadata writes from every pnpr instance
+on the database wait their turn on a database lock, and each metadata read sees
+a committed snapshot.
+
+## libSQL {#libsql-database}
+
+Several pnpr instances share one database when its URL names a
 libSQL server, such as [Turso](https://turso.tech) or a self-hosted `sqld`.
-Every behavior of [SQLite metadata](#sqlite-metadata) applies. A libSQL URL
-works with an `s3:` block, so archives stay in the bucket:
+Every behavior of [the database](#database) applies. A libSQL URL
+works with a `storage.s3` block, so archives stay in the bucket:
 
 ```yaml title="pnpr.yaml"
-s3:
-  bucket: my-pnpr-packages
-metadata:
-  url: libsql://my-db.turso.io
-  authToken: ${TURSO_AUTH_TOKEN}
-  # Optional. Reads views from a local copy instead of the primary.
-  replicaPath: ./metadata-replica.db
-  # Optional. Defaults to 60s.
-  syncInterval: 10s
-  # Optional. Defaults to 10.
-  maxConnections: 10
+storage:
+  s3:
+    bucket: my-pnpr-packages
+  database:
+    url: libsql://my-db.turso.io
+    authToken: ${TURSO_AUTH_TOKEN}
+    # Optional. Reads views from a local copy instead of the primary.
+    replicaPath: ./metadata-replica.db
+    # Optional. Defaults to 60s.
+    syncInterval: 10s
+    # Optional. Defaults to 10.
+    maxConnections: 10
 ```
 
 `url` also takes `http://` or `https://` for a self-hosted `sqld`. pnpr
@@ -163,10 +237,14 @@ file and pulls the primary's changes every `syncInterval`:
 
 - Package documents and listings are read from the replica. A change made
   through another pnpr instance shows up within `syncInterval`.
+- Archives and exact version metadata are read from the replica first, and
+  from the primary when the replica does not have them yet.
 - An instance always sees its own changes.
 - Permission checks, the reads a write depends on, and the response to a
   retried publish read the primary.
 - When the replica cannot sync, pnpr reads the primary.
+
+### Metadata concurrency {#metadata-concurrency}
 
 Two instances publishing to one package at the same moment both land. The
 publish that commits second finds the package at another generation, rebases
@@ -179,11 +257,11 @@ instead.
 
 ## Backends
 
-By default both are local directories. Adding an `s3:` block moves the
+By default both are local directories. Adding a `storage.s3` block moves the
 **hosted** store and the enabled **shared-artifact** store into an S3-compatible
 object store, so they can be shared by several stateless pnpr replicas. Their
-metadata then lives in a [libSQL database](#libsql-metadata) the replicas
-share. The ordinary upstream and resolver cache stays on local disk.
+metadata then lives in a [shared database](auth-backends.md), using libSQL,
+PostgreSQL, or MySQL. The ordinary upstream and resolver cache stays on local disk.
 
 Shared artifacts use a reserved `.artifacts/` namespace under the
 configured prefix; hosted package objects keep their normal namespace. Without
@@ -196,25 +274,24 @@ Because any S3-compatible endpoint works, this also covers **Cloudflare R2**,
 host.
 
 ```yaml title="pnpr.yaml"
-storage: ./storage
+storage:
+  path: ./storage
+  s3:
+    bucket: my-pnpr-packages
+    region: auto
+    # Omit `endpoint` for AWS S3. For R2 use the account endpoint:
+    endpoint: https://<account-id>.r2.cloudflarestorage.com
+    # Optional key prefix, so one bucket can hold more than the hosted store:
+    prefix: packages
+    # Credentials. Omit these to fall back to the standard
+    # AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY environment variables.
+    accessKeyId: ${PNPR_S3_ACCESS_KEY_ID}
+    secretAccessKey: ${PNPR_S3_SECRET_ACCESS_KEY}
+  database:
+    # Example shared database for hosted storage on S3.
+    url: libsql://<your-db>.turso.io
+    authToken: ${PNPR_LIBSQL_TOKEN}
 # cache: ./cache     # local proxy cache + resolver cache + S3 upload staging
-
-s3:
-  bucket: my-pnpr-packages
-  region: auto
-  # Omit `endpoint` for AWS S3. For R2 use the account endpoint:
-  endpoint: https://<account-id>.r2.cloudflarestorage.com
-  # Optional key prefix, so one bucket can hold more than the hosted store:
-  prefix: packages
-  # Credentials. Omit these to fall back to the standard
-  # AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY environment variables.
-  accessKeyId: ${PNPR_S3_ACCESS_KEY_ID}
-  secretAccessKey: ${PNPR_S3_SECRET_ACCESS_KEY}
-
-metadata:
-  # Package metadata of a hosted registry on S3 lives in a libSQL database.
-  url: libsql://<your-db>.turso.io
-  authToken: ${PNPR_LIBSQL_TOKEN}
 ```
 
 ## Options
@@ -232,22 +309,21 @@ metadata:
 
 ## Concurrent writers {#concurrent-writers}
 
-Several stateless pnpr replicas can share one bucket. Because a replica's
-in-process package lock only serializes that replica, writes to the hosted
-store are made safe across replicas at the object-store level rather than by
-locking:
+Several stateless pnpr replicas can share one bucket and database.
 
-- **Packument updates**: publish, partial unpublish, and dist-tag writes read
-  the packument together with its object-store version and write back
-  conditionally, so an update computed from a stale copy is rejected instead of
-  overwriting a newer one. Dist-tag writes retry on conflict, since their
-  mutation can be replayed against the fresh packument. A write that
-  keeps losing surfaces as an HTTP `409` rather than silently discarding
-  another writer's update.
-- **Tarballs**: finalizing a tarball is compare-and-swap. A byte-identical
-  object is tolerated, but an object with different bytes left by a concurrent
-  publisher of the same `name@version` is never overwritten; the losing publish
-  gets a `409` before it writes any packument.
+- **Package metadata**: lives only in the database. Publishes, unpublishes,
+  and dist-tag changes commit in database transactions. Concurrent changes
+  are checked against the package generation to prevent lost updates. See
+  [metadata concurrency](#metadata-concurrency).
+- **Archives**: an archive is stored under the identity of its bytes and an
+  incarnation the database counts (see [Layout](#layout)), so two
+  replicas that store the same key store the same bytes, and a store needs no
+  compare-and-swap. A publish reads the row of the bytes it is about to store
+  with the package's document: when they are stored already it stores nothing,
+  and otherwise it stores the next incarnation. Its commit is refused with
+  `409` unless that incarnation is still the live one, or is the next one and
+  the commit creates it, so a publish never commits a file whose bytes a
+  [reclaim](cli.md#gc) is removing. A retry stores the bytes afresh.
 - **Shared artifacts**: envelopes and blobs up to 8 MiB use create-only
   writes, and the quota counter uses conditional updates across replicas. A
   larger blob is uploaded in parts and committed only once its bytes match its
@@ -267,42 +343,26 @@ sharing one object store.
 ## A complete Cloudflare R2 example
 
 ```yaml title="pnpr.yaml"
-storage: ./storage
-
-s3:
-  bucket: my-pnpr-packages
-  region: auto
-  endpoint: https://abc123def456.r2.cloudflarestorage.com
-
-metadata:
-  url: libsql://my-pnpr.turso.io
-  authToken: ${PNPR_LIBSQL_TOKEN}
-
-auth:
-  htpasswd:
-    file: ./htpasswd
-
-registries:
-  local:
-    type: hosted
-    packages:
-      '@mycompany/*':
-        publish: $authenticated
-
-  npmjs:
-    type: upstream
-    url: https://registry.npmjs.org/
-    public: true
-
-  main:
-    type: router
-    sources: [local, npmjs]
-
-defaultRegistry: main
+storage:
+  path: ./storage
+  s3:
+    bucket: my-pnpr-packages
+    region: auto
+    endpoint: https://abc123def456.r2.cloudflarestorage.com
+  database:
+    url: libsql://my-pnpr.turso.io
+    authToken: ${PNPR_LIBSQL_TOKEN}
 
 artifacts:
   enabled: true
 ```
+
+The registries live in the shared database with the package metadata. The
+first start stores the
+[default registries](configuration.md#registries-in-the-database), and
+[`pnpr registries import`](cli.md#registries) replaces them with your own. A
+hosted registry serves nobody until a
+[grant](configuration.md#granting-access-to-a-hosted-registry) covers it.
 
 ```sh
 export AWS_ACCESS_KEY_ID="<r2-access-key-id>"
@@ -319,14 +379,15 @@ fetch tarballs back through this server rather than the upstream.
 MinIO over `http://` needs `allowHttp`:
 
 ```yaml title="pnpr.yaml"
-s3:
-  bucket: pnpr
-  region: us-east-1
-  endpoint: http://127.0.0.1:9000
-  forcePathStyle: true
-  allowHttp: true
-  accessKeyId: minioadmin
-  secretAccessKey: minioadmin
+storage:
+  s3:
+    bucket: pnpr
+    region: us-east-1
+    endpoint: http://127.0.0.1:9000
+    forcePathStyle: true
+    allowHttp: true
+    accessKeyId: minioadmin
+    secretAccessKey: minioadmin
 ```
 
 ## S3 publishing and lifecycle caveats
@@ -334,18 +395,27 @@ s3:
 When publishing packages to an S3 backend, pnpr:
 
 1. **Stages locally**: Incoming blobs are staged under `<cache>/.staging/`.
-2. **Uploads the blobs**: pnpr uploads each blob to its immutable key. A key that another writer already holds with other bytes fails the publish.
-3. **Commits the metadata**: pnpr commits every package of the publish to the metadata database in one transaction.
+2. **Uploads the blobs**: pnpr uploads each blob whose bytes the namespace does not hold live yet under its next incarnation; bytes it holds are not uploaded again.
+3. **Commits the metadata**: pnpr commits every package of the publish to the database in one transaction.
+
+Publishes of different packages can upload concurrently. Metadata commits share
+the database's write lock. If archive reclamation races an npm
+publish or a batch HTTP publish, pnpr retries the request up to four times. Each retry checks
+current permissions and package state again. Continued contention returns
+`409 Conflict`.
+
+Large publish requests also use the cache directory for retries. When too many
+are in progress, another large publish returns `429 Too Many Requests`.
 
 ### Interruptions
 
-- **Interrupted publishes**: A replica that stops between uploading the blobs and committing the metadata leaves blobs that no package references, which are never served. A publish refused at its commit leaves its blobs too: another replica may have found the same bytes in place and committed them, so removing them could break that release. A retry with the same bytes reuses them; one with other bytes for the same file is refused as a conflict.
+- **Interrupted publishes**: A replica that stops between uploading the blobs and committing the metadata leaves blobs that no file maps, which are never served; [`pnpr gc`](cli.md#gc) removes them. A publish refused at its commit removes the incarnations it stored itself, unless another publish of the same bytes committed one of them in the meantime. It first records one a commit could still make live as gone, so that commit is refused rather than left pointing at nothing.
+- **Local staging files**: A publish that times out, disconnects, or fails removes its `<cache>/.staging/` file when it stops. Unclean exits leave files that startup, periodic background sweeps, and [`pnpr cache-gc`](cli.md#cache-gc) reclaim once older than [`requestTimeout`](configuration.md#requesttimeout) (`1h` when disabled).
 - **Multipart uploads**: If a large upload is aborted or interrupted, S3 retains incomplete multipart upload parts until explicitly aborted or cleaned up by policy.
 
 ### Operational recommendations
 
 - **Abort incomplete multipart uploads**: Configure a lifecycle rule on your S3 bucket to abort incomplete multipart uploads after 1 to 7 days.
-- **Enable bucket versioning**: Enable S3 bucket versioning to protect against accidental object deletion or overwrite.
-- **Run periodic integrity audits**: Use `pnpr verify` to audit your hosted packages against stored S3 blobs, and `pnpr verify --prune-orphans` to detect and remove orphaned blobs associated with verified npm packages.
-- **Backup procedures**: Follow the guidelines in [Backup and restore](backup-and-restore.md) for snapshotting and restoring S3 package data and revision history.
-
+- **Bucket versioning**: Versioning can protect against accidental deletion. If enabled, configure a lifecycle rule to expire noncurrent object versions after your recovery window and remove expired delete markers. `pnpr gc` deletes current objects; their older versions keep using space until the lifecycle rule expires them.
+- **Run periodic integrity audits**: Use `pnpr verify` to audit your hosted packages against stored S3 blobs, and `pnpr gc` to remove the archives no file maps. Both run while the registry serves.
+- **Backup procedures**: Follow the guidelines in [Backup and restore](backup-and-restore.md) for snapshotting and restoring the database and hosted objects.

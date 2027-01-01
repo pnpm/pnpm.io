@@ -55,6 +55,8 @@ A path is relative to the include path as written in `pnpm-workspace.yaml`, even
 
 A source is delegated either a list of settings or `'*'`.
 
+A list can delegate the unused-entry policy separately from the package map. For example, `[catalog, catalog.unused]` lets a file define default catalog entries and choose whether pnpm prunes unused entries across catalogs. A file delegated only the catalog or override policy uses the deprecated `catalogPrune` or `warnUnusedOverrides`, because the nested form also defines the package map. Delegating `overrides` or `permissions` to a file also lets it set the `unused` policy nested in it, because that policy judges only the file's own rules. A config dependency needs `overrides.unused` or `permissions.unused` listed. The deprecated `warnUnusedOverrides` still needs its own delegation. Use `catalog.mode` and `catalog.defaultSaveTarget` to delegate `catalogMode` and `saveCatalogName`. The nested form also declares the package map, even when that map is empty. The corresponding policy selectors for rules are `permissions.unused`, `overrides.unused`, and `patchedDependencies.unused`.
+
 A list both permits and reserves its settings. The file may define only the listed settings, and no other source may define them, even when the file omits them:
 
 ```yaml title="pnpm-workspace.yaml"
@@ -67,7 +69,7 @@ Here `catalog.yaml` may define only the default catalog. Defining `minimumReleas
 
 A local file delegated `'*'` may define any setting no other source owns, and owns the settings it defines. Use `'*'` only for a file that is as protected as `pnpm-workspace.yaml`.
 
-Settings defined in `pnpm-workspace.yaml` itself belong to it. When two sources claim the same setting, pnpm fails with `ERR_PNPM_DUPLICATE_SETTING`. The order of `include` never decides between them. Different spellings of one setting, such as `virtualStoreType` and `enableGlobalVirtualStore`, share one owner.
+Settings defined in `pnpm-workspace.yaml` itself belong to it. When two sources claim the same setting, pnpm fails with `ERR_PNPM_DUPLICATE_SETTING`, except for `patchedDependencies`: multiple config dependencies may share `patchedDependencies` alongside at most one local owner (`pnpm-workspace.yaml` or one local included file), with local settings and earlier entries in `include` taking precedence on conflicting selectors. The order of `include` never decides between them for other settings. Different spellings of one setting, such as `virtualStoreType` and `enableGlobalVirtualStore`, share one owner.
 
 A delegated setting that its owner omits is not set by the project. The global `config.yaml`, environment variables, and the built-in default still apply.
 
@@ -115,7 +117,7 @@ minimumReleaseAge: 1440
 trustPolicy: no-downgrade
 ```
 
-The file must stay inside the package. A missing or unreadable `pnpm.config` fails with `ERR_PNPM_INVALID_CONFIG_DEPENDENCY_ENTRY`. The package may define only the settings `include` delegates to it, so a new version cannot take over another setting. Some settings cannot be delegated to a config dependency. These include `configDependencies`, `pnpmfile`, `globalPnpmfile`, `bootConfig`, `packages`, `scriptShell`, and settings that hold paths, such as `patchedDependencies`, `storeDir`, and `lockfileDir`. No source can be delegated `include`.
+The file must stay inside the package. A missing or unreadable `pnpm.config` fails with `ERR_PNPM_INVALID_CONFIG_DEPENDENCY_ENTRY`. The package may define only the settings `include` delegates to it, so a new version cannot take over another setting. Some settings cannot be delegated to a config dependency. These include `configDependencies`, `pnpmfile`, `globalPnpmfile`, `bootConfig`, `packages`, `scriptShell`, and directory settings such as `storeDir` and `lockfileDir`. `patchedDependencies` can be delegated to one or more config dependencies, with patch file paths resolved inside each config dependency package. Delegating `patchedDependencies` to a config dependency also lets it set `patchedDependencies.unused`, which applies only to that package's patches. No source can be delegated `include`.
 
 Commands that install config dependencies fail when the settings of an included config dependency cannot be loaded. `pnpm config get` and `pnpm config list` still work before the first install, and warn that settings owned by a config dependency that is not installed are missing.
 
@@ -151,3 +153,15 @@ pnpm checks ownership, but it cannot tell who edits a file. Protect these paths 
 ```
 
 An `updateConfig` hook runs after the settings are merged and can still change any of them.
+
+## Editor support
+
+Editors that show hover descriptions and completions for `pnpm-workspace.yaml` find its JSON Schema by file name, through [schemastore.org](https://www.schemastore.org). The files `include` names have other file names, so the editor does not find the schema for them on its own. Add this comment to the top of an included file. It tells the YAML language server, which the YAML extension for VS Code and Cursor runs, to associate the same schema with the file:
+
+```yaml title="config/catalog.yaml"
+# yaml-language-server: $schema=https://json.schemastore.org/pnpm-workspace.json
+catalog:
+  react: ^19.1.0
+```
+
+pnpm ignores comments, so the line changes nothing for pnpm.

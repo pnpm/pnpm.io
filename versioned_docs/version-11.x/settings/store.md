@@ -80,7 +80,7 @@ pnpm install --frozen-store --offline --frozen-lockfile
 
 The store must already contain everything the install needs, including the build output of any package whose lifecycle scripts are approved (or that has a patch applied). Under the [global virtual store](./node-modules.md#enableglobalvirtualstore), those package directories live inside the store, so if a required build is missing the install fails up front with `ERR_PNPM_FROZEN_STORE_NEEDS_BUILD`. Seed the store with those builds first. If the store is missing its content directory entirely, the install fails fast with `ERR_PNPM_FROZEN_STORE_INCOMPLETE` rather than trying to initialize it.
 
-`frozenStore` is incompatible with `--force` and with a configured pnpr server, since both write into the store. The [side effects cache](./build.md#sideeffectscache) is not written either.
+`frozenStore` is incompatible with `--force` and with a configured pnpr server, since both write into the store. `pnpm store add` and `pnpm store prune` fail while it is enabled. The [side effects cache](./build.md#sideeffectscache) is not written either.
 
 :::note
 
@@ -96,6 +96,22 @@ The read-only store open requires Node.js >=22.15.0, >=23.11.0, or >=24.0.0. On 
 * Type: **Boolean**
 
 When set to `false`, pnpm won't read or generate a `pnpm-lock.yaml` file.
+
+### lockfileDir
+
+* Default: the workspace root with a [shared lockfile](../workspaces.md#sharedworkspacelockfile), otherwise the project directory
+* Type: **path**
+
+The directory in which `pnpm-lock.yaml` is created. Several projects may share a
+single lockfile.
+
+Setting `lockfileDir` to the workspace root of a workspace with a shared
+lockfile, or to the project directory outside a workspace, has no effect. In a
+workspace with `sharedWorkspaceLockfile: false`, setting `lockfileDir` makes the
+projects share one lockfile in that directory.
+
+The `--lockfile-dir` CLI option sets it for a single command. It cannot be used
+with `--global`.
 
 ### frozenLockfile
 

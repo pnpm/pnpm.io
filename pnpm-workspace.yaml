@@ -2,6 +2,8 @@ allowBuilds:
   '@parcel/watcher': true
   esbuild: true
 minimumReleaseAge: 0
+lockfile:
+  format: v13
 
 registries:
   https://node-registry.bit.cloud:

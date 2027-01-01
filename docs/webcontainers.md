@@ -63,6 +63,31 @@ Node.js APIs. Lifecycle scripts run inside the same container and keep pnpm's
 build-approval rules. Packages that require native executables or native Node.js
 addons remain subject to WebContainer limitations.
 
+The built-in commands use the same CLI as other pnpm distributions, with these
+host-specific limits:
+
+- `pnpm bugs`, `pnpm docs`, `pnpm login`, and `pnpm repo` cannot open a
+  browser. They print the URL when a browser action is needed.
+- `pnpm setup` and `pnpm self-update` cannot install or switch the WebContainer
+  distribution. `pnpm pack-app` cannot run its native app builder.
+- `pnpm patch` and `pnpm patch-remove` work. `pnpm patch-commit` supports
+  text-file changes and mode-only changes within these limits:
+  - Each package snapshot can contain at most 100,000 filesystem entries.
+  - Both snapshots together can contain at most 64 MiB of file contents.
+  - Each changed text file can contain at most 100,000 lines.
+  - A generated diff can contain at most 128 MiB.
+  - Changes to binary file contents, symbolic links, and file names that are
+    not UTF-8 or contain control characters or backslashes return an error.
+
+When pnpm grants inherited permissions to a directory, it changes the mode
+through an open handle and verifies the result. If the host cannot apply the
+change, pnpm fails with an "Operation not supported" error. If the directory
+moves during a successful change, pnpm attempts to restore the original mode
+on that directory and fails the command. If restoration fails, the directory
+may retain the added permissions. The directory walk still resolves each path
+component separately, so an untrusted process must not modify the store tree
+while pnpm is working.
+
 WebContainer's bundled npm applies its own package compatibility replacements.
 This runtime does not use those private integrations. Select
 WebAssembly alternatives explicitly when a dependency normally downloads native
@@ -98,9 +123,16 @@ Automatic restoration of changed installation metadata after an error is
 unavailable because WebContainers cannot securely pin the parent directory.
 pnpm reports this limitation instead of restoring through a replaced directory.
 
-Automatic provenance signing, Cargo workspace integration, `pnpm setup`,
-`pnpm self-update`, and `pnpm pack-app` are unavailable in this distribution.
-These operations fail explicitly before performing unsupported work.
+Automatic provenance signing is unavailable in this distribution. Cargo
+workspace integration requires the Cargo executable, which is not installed in
+WebContainers. Cargo dependency commands fail when pnpm tries to run Cargo for
+manifest discovery.
+
+The WebContainer browser network does not support explicit HTTP proxies, custom
+TLS trust roots or client identities, disabled TLS verification, or pinned
+local addresses. Commands that request these settings fail while creating the
+HTTP client, before sending a registry request. A `ca` or `cafile` setting that
+yields no certificates adds no trust roots and does not fail.
 
 To update pnpm in a WebContainer, install a newer version of `@pnpm/wasm` with
 npm.

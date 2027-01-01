@@ -66,6 +66,8 @@ saves the first of these that exists:
 3. The range a matching [override](./dependency-resolution.md#overrides) sets.
 4. The version registered under the tag from this setting.
 
+`pnpm publish` also publishes under this tag when `--tag` is not passed.
+
 ### globalDir
 
 * Default:
@@ -250,6 +252,8 @@ When `resolutionMode` is set to `lowest-direct`, direct dependencies will be res
 Only the dependencies declared in `package.json` count as direct here. A peer dependency that [`autoInstallPeers`](./peer-dependencies.md#autoinstallpeers) adds is not something the project declared, so it is resolved like a subdependency: to the highest version satisfying the peer range, or under `time-based`, to the highest version within the publish-date cutoff.
 
 ### registrySupportsTimeField
+
+Deprecated: declare [`supportsTimeField`](../registries.md#supportstimefield) for the registry in `registries` instead. pnpm 13 does not read `registrySupportsTimeField`.
 
 * Default: **false**
 * Type: **Boolean**

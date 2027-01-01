@@ -43,6 +43,7 @@
           "type": "category",
           "label": "Patch dependencies",
           "items": [
+            "cli/edit",
             "cli/patch",
             "cli/patch-commit",
             "cli/patch-remove"
@@ -58,6 +59,7 @@
             "cli/outdated",
             "cli/why",
             "cli/licenses",
+            "cli/fund",
             "cli/peers",
             "cli/view",
             "cli/search",
@@ -165,6 +167,7 @@
             "cli/doctor",
             "cli/pm",
             "cli/pkg",
+            "cli/catalog",
             "cli/repo",
             "cli/set-script",
             "cli/config",
@@ -208,10 +211,18 @@
         "package-sources",
         "registries",
         "registry-revisions",
+        {
+          "type": "category",
+          "label": "Tools and ecosystems",
+          "items": [
+            "tools",
+            "package-managers",
+            "cargo",
+            "python"
+          ]
+        },
         "workspaces",
         "workspace-task-orchestration",
-        "cargo",
-        "python",
         "catalogs",
         "config-dependencies",
         "aliases",
@@ -221,7 +232,6 @@
         "global-packages",
         "agent-skills",
         "global-virtual-store",
-        "package-managers",
         "versioning"
       ]
     },
@@ -233,10 +243,12 @@
         "continuous-integration",
         "supply-chain-security",
         "typescript",
+        "electron",
         "git",
         "git-worktrees",
         "docker",
         "podman",
+        "nix",
         "production",
         "only-allow-pnpm"
       ]
@@ -254,6 +266,7 @@
         "store-loader",
         "how-peers-are-resolved",
         "lockfile",
+        "lockfile-format",
         "uninstall",
         "pnpm-vs-npm"
       ]

@@ -126,9 +126,76 @@ These cannot be installed globally:
 
 * pnpm itself. `pnpm add -g pnpm` fails with `ERR_PNPM_GLOBAL_PNPM_INSTALL`. Use [`pnpm self-update`](./cli/self-update.md).
 * A package with a bin that a [`pnpm shim`](./cli/shim.md) already provides. It fails with `ERR_PNPM_GLOBAL_BIN_CONFLICT`.
-* `crate:` and Python dependencies.
+* Python dependencies.
 
 `pnpm add -g rust` installs a [Rust toolchain](./cargo.md#rust-toolchain), not the npm package named `rust`.
+
+## Tools from their publishers
+
+Added in: v12.28.0
+
+`pnpm add -g` installs [`aqua:` and `gh-release:` tools](./tools.md#tools-from-their-publishers) and links their commands into the global bin directory.
+
+```sh
+pnpm add -g just@aqua:casey/just
+pnpm add -g cargo-insta@gh-release:mitsuhiko/insta
+pnpm update -g just
+pnpm remove -g just
+```
+
+* The group's `package.json` lists the tool under `devDependencies`, the only group a tool can be in.
+* Each command is an executable in the global bin directory, `<command>.exe` on Windows. Cargo can run it as a subcommand.
+* `pnpm update -g` stays inside the range the tool was added with. `--latest` moves it to the newest stable release.
+* `pnpm list -g` and `pnpm outdated -g` include the tool.
+* A tool whose release has no download for the host fails with `ERR_PNPM_PACKAGE_MANAGER_NO_MATCHING_PLATFORM_VARIANT`, which lists the platforms it has downloads for.
+
+## Crates
+
+Added in: v12.25.0
+
+`pnpm add -g crate:<name>` builds the executables of a crate, as [`pnx crate:<name>`](./cli/pnx.md#running-an-executable-of-a-crate) does, and links them into the global bin directory.
+
+```sh
+pnpm add -g crate:ripgrep@14
+pnpm update -g crate:ripgrep
+pnpm remove -g crate:ripgrep
+```
+
+* `pnpm list -g` lists the crate as `crate:<name>`.
+* Each command is an executable in the global bin directory, `<name>.exe` on Windows. Cargo can run it as a subcommand and rustc as a linker.
+* `pnpm update -g` stays inside the version requirement the crate was added with. `--latest` moves it to the newest stable release. If the crate was added with a requirement, that release becomes the new one. If [`minimumReleaseAge`](./settings/dependency-resolution.md#minimumreleaseage) holds back every release newer than the installed one, the crate keeps its installed release.
+* A crate fails with `ERR_PNPM_GLOBAL_BIN_CONFLICT` when the global bin directory already has a command named like one of its executables, unless the command is the crate's own from an earlier install. So does a package that brings a bin a crate holds.
+* `pnpm outdated -g` does not check crates.
+
+:::warning
+
+A build runs the build scripts and procedural macros of the crate and of everything it depends on, as `cargo install` does. Adding a crate allows that for the releases `pnpm update -g` later moves it to. With `ignoreScripts`, pnpm refuses to build a crate.
+
+:::
+
+### Running a crate with rustup
+
+Added in: v12.25.0
+
+Some Cargo tools ask rustup for the toolchains they use. [dylint](https://github.com/trailofbits/dylint) is one: it builds its lints with a nightly toolchain that it gets from rustup. Add `rustup` to the crate, separated by a comma, to give the crate a rustup of its own:
+
+```sh
+pnpm add -g crate:cargo-dylint,rustup crate:dylint-link
+```
+
+* pnpm downloads rustup from the Rust distribution server, or from [`tools.rust.mirror`](./settings/cli.md#tools). `rustup@1.29.3` names a version, and without one the newest stable release is installed. `pnpm update -g` keeps the version the crate was added with.
+* The commands of the crate run with that rustup's `cargo`, `rustc`, and other proxies first on `PATH`. `RUSTUP_TOOLCHAIN`, `CARGO`, `RUSTC`, and `RUSTDOC` are not passed on, so rustup chooses the toolchain, as it does from a `rust-toolchain.toml`.
+* In a directory that no `rust-toolchain.toml` covers, rustup uses the default toolchain of that home. pnpm sets `stable` as the default when the home has no `settings.toml`, and leaves a home that has one unchanged. rustup downloads the toolchain the first time it is used.
+* That rustup keeps its toolchains in the pnpm store, under `rustup/home`. It does not read or change `~/.rustup`, and a rustup on `PATH` is not needed. Every crate added with `rustup` shares that home.
+* Every crate in the comma-separated group runs with rustup. Each one is still installed, updated, and removed on its own.
+* Adding the crate again without `rustup` makes it run as any other crate does. Removing the crate leaves rustup and its toolchains in the store.
+* Outside a group that holds a crate, `pnpm add rustup` installs rustup from the Rust distribution server. Use `rustup@npm:rustup` to install the npm package. In a project's `devDependencies`, `"rustup": "tool:*"` (or `pnpm add -D rustup`) installs the `rustup` command. It does not give a crate tool the proxies of the group form.
+
+:::warning
+
+The Rust project publishes rustup with a SHA-256 checksum and no signature. pnpm checks the download against that checksum, which comes from the same server.
+
+:::
 
 ## Binaries location
 
@@ -144,7 +211,7 @@ pnpm bin -g
 
 ## Project-aware global bins
 
-Added in: v12.0.0-rc.2 (pnpm v12 only)
+Added in: v12.0.0-rc.2
 
 Global commands can follow the project you are standing in. When you run a global command from inside a project that asks for a different version of the same tool, pnpm runs the version the project asks for.
 
@@ -184,6 +251,25 @@ pnpm walks up from the current working directory to the nearest project that pro
 Directories inside the pnpm home are skipped, since global installs are not projects.
 
 If the project provides nothing, or the lookup is declined, the globally installed version runs. Commands never fail merely because dispatch did not apply.
+
+### Runtime download mirrors
+
+Project-aware global runtime commands download their pinned versions using the [global configuration file](./cli/config.md) and environment settings. They do not automatically load the project's `pnpm-workspace.yaml`. A project's mirror settings still apply to runtime dependencies installed by `pnpm install`.
+
+An explicit `PNPM_CONFIG_WORKSPACE_DIR` or `NPM_CONFIG_WORKSPACE_DIR` environment setting selects a workspace whose `pnpm-workspace.yaml` can supply settings, including `nodeDownloadMirrors`. Lowercase spellings of these variables also work.
+
+For example, to use a Node.js mirror for the global `node` command, put this in the global configuration file:
+
+```yaml title="config.yaml"
+nodeDownloadMirrors:
+  release: https://npmmirror.com/mirrors/node/
+```
+
+Alternatively, configure [`tools.node.channels.release`](./settings/cli.md#tools).
+
+If `pnpm install` prints `pnpm: failed to prepare node@runtime:...`, check whether `node --version` fails the same way inside the project. A command launched through `node` can fail while preparing Node.js before the install starts. Check the mirror settings in the global configuration and any explicitly selected workspace, plus the `PNPM_CONFIG_TOOLS` and `PNPM_CONFIG_NODE_DOWNLOAD_MIRRORS` environment variables. See [mirror-setting precedence](./settings/cli.md#nodedownloadmirrors).
+
+Runtime preparation failures explain which configuration applies, including workspace-directory environment overrides. For Node.js, the diagnostic also lists the global mirror settings and environment variables to check.
 
 ### `.nvmrc` and `.node-version`
 
@@ -277,9 +363,15 @@ pnpm add -g .
 
 This registers the package's `bin` entries so they can be invoked from anywhere. See [`pnpm link`](./cli/link.md#add-a-binary-globally) for more details.
 
-## Build script approval
+## Configuration
 
-Global packages that have build scripts (e.g., `postinstall`) require approval. When you install a global package that needs to run build scripts, pnpm will prompt you to approve or deny the build interactively.
+Global packages use the [global configuration](./configuring.md#global-configuration). To change a setting only for global packages, set it under [`globalPackagesConfig`](./configuring.md#settings-for-global-packages) in the global `config.yaml`.
+
+`pnpm add -g` and `pnpm update -g` do not read the caller project's `pnpm-workspace.yaml`, even when `PNPM_CONFIG_WORKSPACE_DIR` points at that project.
+
+## Global package approval
+
+Global packages with build scripts or agent skills require approval. In an interactive terminal outside CI, `pnpm add -g` and `pnpm update -g` prompt once for each install group that has build scripts or agent skills awaiting approval. Approved build scripts run before activation, and approved skills are linked after activation. Use [`pnpm approve -g`](./cli/permissions.md) to review pending approvals later.
 
 You can also pre-approve builds using the `--allow-build` flag:
 
@@ -289,8 +381,8 @@ pnpm add -g --allow-build=esbuild esbuild
 
 [`pnpm approve-builds --global`](./cli/approve-builds.md#--global--g)
 lets you decide after the fact instead. It collects the packages awaiting approval from every
-install group, asks about them once, and writes one `allowBuilds` policy into the
-`pnpm-workspace.yaml` of the global packages directory, then rebuilds only the
+install group, asks about them once, and writes the decisions to
+`globalPackagesConfig.permissions` in the global `config.yaml`, then rebuilds only the
 groups that contain something you approved:
 
 ```sh

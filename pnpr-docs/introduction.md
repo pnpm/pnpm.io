@@ -11,17 +11,16 @@ it. It hosts your own packages and proxies upstream registries such as
 the role [verdaccio](https://verdaccio.org/) plays in the JavaScript ecosystem.
 
 One instance can serve more than npm. It also speaks the
-Cargo and Python protocols and the [OCI distribution
-API](container-images.md), so a workspace that ships a package, a crate, a
-Python distribution, and an image can [publish all four in one
+Cargo, Python, Maven, and [OCI distribution
+API](container-images.md) protocols, so a workspace that ships packages across ecosystems can [publish them together in one
 transaction](ecosystems.md#one-publish-for-a-workspace-that-spans-ecosystems).
 Users can sign in through [OpenID Connect](oidc.md).
 
 Every registry origin pnpr serves is a declared
 [registry](configuration.md#registries-and-defaultregistry) that claims the
 package names it serves, and a router resolves each package name to exactly
-one origin. There is no cross-origin fall-through, which closes
-dependency-confusion attacks by construction.
+one origin. There is no cross-origin fall-through, so clients that resolve
+through a router are protected from dependency-confusion attacks.
 
 pnpr lives in the [pnpm monorepo](https://github.com/pnpm/pnpm) under
 [`pnpr/`](https://github.com/pnpm/pnpm/tree/main/pnpr).

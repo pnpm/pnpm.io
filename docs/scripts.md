@@ -42,6 +42,8 @@ pnpm sets the following environment variables during lifecycle script execution:
 - `TMPDIR`: `node_modules/.tmp` in the package, unless
   [`unsafePerm`](./settings/build.md#unsafeperm) is `true`
 
+The pnpm npm package provides bundled `node-gyp` to lifecycle scripts even when pnpm's own install scripts were skipped.
+
 :::note
 
 Apart from the variables above, pnpm does not set `npm_config_*` variables from
@@ -50,6 +52,74 @@ script unchanged, except auth, scope-registry, and per-registry settings (names
 starting with `_`, `/`, or `@`, or containing `:_`).
 
 :::
+
+### Build options for native addons
+
+`pnpm install` does not turn extra command-line flags into `npm_config_*`
+variables the way `npm install --build-from-source` does. Set the variables
+in the environment instead. Native addons that use `node-pre-gyp` or
+`prebuild-install`, such as `sqlite3`, read them. For example, to build
+`sqlite3` from source for Electron, approve its build in
+[`allowBuilds`](./settings/build.md#allowbuilds), then put the variables in an
+env file:
+
+```ini title=".env.electron"
+npm_config_build_from_source=true
+npm_config_runtime=electron
+npm_config_target=38.0.0
+npm_config_disturl=https://electronjs.org/headers
+```
+
+Then load it with [`--env-file`](./pnpm-cli.md#--env-file-path):
+
+```sh
+pnpm --env-file .env.electron install
+```
+
+To set them for every install of a project without a flag, return them in
+`extraEnv` from the
+[`updateConfig`](./pnpmfile.md#hooksupdateconfigconfig-config--promiseconfig)
+hook:
+
+```js title=".pnpmfile.mjs"
+export const hooks = {
+  updateConfig (config) {
+    return {
+      ...config,
+      extraEnv: {
+        ...config.extraEnv,
+        npm_config_build_from_source: 'true',
+        npm_config_runtime: 'electron',
+        npm_config_target: '38.0.0',
+        npm_config_disturl: 'https://electronjs.org/headers',
+      },
+    }
+  },
+}
+```
+
+The [side-effects cache](./settings/build.md#sideeffectscache) does not include
+these variables in its key, so pnpm can restore a build made with different
+values. List the package in
+[`sideEffectsCache.exclude`](./settings/build.md#sideeffectscacheexclude) so
+pnpm never restores its build from the cache:
+
+```yaml title="pnpm-workspace.yaml"
+sideEffectsCache:
+  exclude:
+    - sqlite3
+```
+
+A repeat install does not rebuild a package that is already installed. After
+changing the variables, rebuild the package in every project with them:
+
+```sh
+pnpm --env-file .env.electron pm rebuild -r sqlite3
+```
+
+With the `updateConfig` hook, drop `--env-file .env.electron`.
+[`pnpm pm`](./cli/pm.md) runs the built-in command even if `package.json`
+defines a `rebuild` script.
 
 ## Processes a script leaves running
 
@@ -74,7 +144,7 @@ pnpm ends what it started in two cases only:
 
 ## Built-in command and script name conflicts
 
-The following built-in commands prefer user scripts: `clean` (and its alias `purge`), `setup`, `deploy`, `rebuild` (and its alias `rb`), and `tasks`. If your `package.json` defines a script with one of these names, `pnpm <name>` will execute the script instead of the built-in command.
+The following built-in commands prefer user scripts: `clean` (and its alias `purge`), `setup`, `deploy`, `rebuild` (and its alias `rb`), and `tasks`. If your `package.json` defines a script with one of these names, `pnpm <name>` will execute the script instead of the built-in command. The script receives the arguments typed after `<name>`, such as `--dry-run`, whether or not the built-in command accepts them. Options that apply to every pnpm command, such as `--filter`, `--registry`, and `--config.<key>=<value>`, stay with pnpm. Arguments after `--` reach the script unchanged. `clean` and `tasks` take free-form arguments. pnpm stops reading options once those begin, so the arguments that follow also reach the script as typed. pnpm still reads `--config.<key>=<value>` settings and `--env-file` there itself.
 
 To force the built-in command, use [`pnpm pm <name>`](./cli/pm.md).
 

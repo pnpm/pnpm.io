@@ -167,7 +167,9 @@ This selector requires Git 2.24 or newer.
 A project also counts as changed when:
 
 * a version it takes from a [catalog](catalogs.md) changes in
-  `pnpm-workspace.yaml`;
+  `pnpm-workspace.yaml`, including a catalog entry that an
+  [`overrides`](./settings/dependency-resolution.md#overrides) entry points
+  its dependency at;
 * files were moved out of it and git detects the move as a rename.
 
 ### --fail-if-no-match
@@ -178,6 +180,46 @@ You may also set this permanently with a [`failIfNoMatch` setting].
 `--no-fail-if-no-match` overrides `failIfNoMatch: true` for one command.
 
 [`failIfNoMatch` setting]: workspaces.md#failifnomatch
+
+### --filter "&lt;package_selector>>&lt;dependency>" {#dependency-selectors}
+
+Since v12.29.0, `pnpm install` can install only some direct dependencies of
+the selected projects. Write the dependency after a `>`:
+
+```sh
+pnpm install --filter ".>eslint"
+pnpm install --filter ".>vale" --filter ".>cargo-nextest"
+pnpm install --filter "app>@types/*"
+```
+
+The dependency is a name or a glob. Add `:prod`, `:dev`, or `:optional` to
+select only `dependencies`, `devDependencies`, or `optionalDependencies`. The
+name can be left out when a group is given:
+
+```sh
+pnpm install --filter "app>:prod"
+pnpm install --filter "tools>*:dev"
+```
+
+pnpm installs the selected dependencies and their dependencies from the
+lockfile, as `--frozen-lockfile` does. It fails if the lockfile is out of
+date, or if a selector matches no direct dependency.
+
+* A project selected by a selector without `>` gets all of its dependencies.
+* Every other project of the install, the workspace root included, gets only
+  the dependencies a selector names for it.
+* Dependencies that are not selected are removed from `node_modules`. The next
+  `pnpm install` without such a selector installs them again.
+* [`verifyDepsBeforeRun`](./settings/build.md#verifydepsbeforerun)
+  checks the installed dependencies against the same selectors. When it
+  installs, it repeats them.
+
+Quote the selector, because `>` redirects output in a shell. Only `--filter`
+accepts this form, and only `pnpm install` runs it. It cannot be combined with
+`--filter-prod`, `--lockfile-only`, `--fix-lockfile`, `--no-frozen-lockfile`,
+`--dry-run`, `virtualStoreOnly`, `excludeLinksFromLockfile`,
+`sharedWorkspaceLockfile: false`, or `enableModulesDir: false` without the
+global virtual store.
 
 ## Excluding
 
@@ -240,6 +282,8 @@ To set it for every command, use the `testPattern` setting in
 * Type: **string[]**
 
 ## --changed-files-ignore-pattern &lt;glob>
+
+Prefix a pattern with `!` to keep matching files. A later pattern can override an earlier match.
 
 Allows to ignore changed files by glob patterns when filtering for changed projects since the specified commit/branch.
 
